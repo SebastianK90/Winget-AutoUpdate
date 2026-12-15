@@ -10,6 +10,7 @@ on:
   # Manual trigger with version selection
   workflow_dispatch:
     inputs:
+      # checkov:skip=CKV_GHA_7: the release type (Patch/Minor/Major) is a fixed choice and only picks the version number
       version:
         type: choice
         default: "Minor"
@@ -19,6 +20,10 @@ on:
           - Minor  # For new features (x.Y.z)
           - Major  # For breaking changes (X.y.z)
         required: true
+
+permissions:
+  contents: write
+  pull-requests: write
 
 jobs:
   create-release:

@@ -13,6 +13,7 @@ on:
   # Manual trigger for testing purposes
   workflow_dispatch:
     inputs:
+      # checkov:skip=CKV_GHA_7: the bump level (prepatch/preminor/premajor) is a fixed choice and only picks the version number
       version_level:
         description: "Version level for the pre-release bump when the previous release is stable (e.g. premajor → v3.0.0-0)"
         required: false

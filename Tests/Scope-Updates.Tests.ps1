@@ -44,7 +44,7 @@ Describe 'Get-WingetOutdatedApps with an unknown table format' {
         Mock Invoke-WauWingetList {
             [pscustomobject]@{ ExitCode = 0; Details = $false; Output = "Name Id Version Available Source`n-----------------------------------`nsomething unexpected" }
         }
-        { Get-WingetOutdatedApps -src winget -Scope machine } | Should -Throw '*Unrecognised WinGet table format*'
+        { Get-WingetOutdatedApps -src winget -Scope machine } | Should -Throw '*Unrecognized WinGet table format*'
     }
 
     It 'treats "no packages found" as an empty inventory' {
@@ -58,7 +58,8 @@ Describe 'Get-WingetOutdatedApps with an unknown table format' {
                 'Name          Id              Version  Available  Source'
                 '--------------------------------------------------------'
                 'Demo App      Demo.App        1.0      2.0        winget'
-            ) -join "`n" }
+            ) -join "`n"
+            }
         }
         $apps = @(Get-WingetOutdatedApps -src winget -Scope machine)
         $apps.Count | Should -Be 1
