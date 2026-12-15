@@ -61,11 +61,9 @@ function Set-UpdateDeadline {
 
         # A deferral must not eat the warning window: move the deadline out if needed.
         if ($StartAfter) {
-            $current = [datetime]::MinValue
-            $formats = [string[]]@('yyyy-MM-dd HH:mm:ss', 'yyyy-MM-dd HH:mm', 'yyyy-MM-ddTHH:mm:ss')
-            $parsed = [datetime]::TryParseExact([string]$existing.Deadline, $formats, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$current)
-            if (-not $parsed -or $current -lt $earliestDeadline) {
-                Set-ItemProperty -LiteralPath $AppRegPath -Name Deadline -Value $earliestDeadline.ToString('yyyy-MM-dd HH:mm:ss')
+            $current = ConvertFrom-WauDeadlineValue ([string]$existing.Deadline)
+            if (-not $current -or $current -lt $earliestDeadline) {
+                Set-ItemProperty -LiteralPath $AppRegPath -Name Deadline -Value (ConvertTo-WauDeadlineValue $earliestDeadline)
                 Write-ToLog "Deadline moved after deferral: $($App.Id) -- due $($earliestDeadline.ToString('yyyy-MM-dd HH:mm'))"
             }
         }

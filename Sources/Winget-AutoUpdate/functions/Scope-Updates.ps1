@@ -6,6 +6,28 @@ function Get-WauAppKey ($App) {
     finally { $sha.Dispose() }
 }
 
+# Deadlines are stored in UTC (ISO 8601 with Z). Values written before 3.0.1 are
+# local time without a zone and are still read as local time.
+function ConvertTo-WauDeadlineValue {
+    param([Parameter(Mandatory = $true)][datetime]$Value)
+    return $Value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function ConvertFrom-WauDeadlineValue {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
+    $parsed = [datetime]::MinValue
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    if ($Value.EndsWith('Z')) {
+        $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+        if ([datetime]::TryParseExact($Value, "yyyy-MM-dd'T'HH:mm:ss'Z'", $invariant, $styles, [ref]$parsed)) { return $parsed.ToLocalTime() }
+        return $null
+    }
+    $legacy = [string[]]@('yyyy-MM-dd HH:mm:ss', 'yyyy-MM-ddTHH:mm:ss', 'yyyy-MM-dd HH:mm', 'yyyy-MM-dd')
+    if ([datetime]::TryParseExact($Value, $legacy, $invariant, [Globalization.DateTimeStyles]::None, [ref]$parsed)) { return $parsed }
+    return $null
+}
+
 function Get-WauDeadlineRegistryPath {
     param($App, [string]$DeadlineRegPath = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate\UpdateDeadlines')
     $packageId = if ($App.Id) { [string]$App.Id } else { [string]$App.PackageId }
@@ -58,8 +80,8 @@ function Remove-WauLegacyDeadlineEntry {
 function Set-WauDeadlineLeafValues {
     param([string]$Path, $App, [datetime]$FirstDetected, [datetime]$Deadline, [string]$AvailableVersion)
     New-Item -Path $Path -Force | Out-Null
-    Set-ItemProperty -LiteralPath $Path -Name FirstDetected -Value $FirstDetected.ToString('yyyy-MM-dd HH:mm:ss')
-    Set-ItemProperty -LiteralPath $Path -Name Deadline -Value $Deadline.ToString('yyyy-MM-dd HH:mm:ss')
+    Set-ItemProperty -LiteralPath $Path -Name FirstDetected -Value (ConvertTo-WauDeadlineValue $FirstDetected)
+    Set-ItemProperty -LiteralPath $Path -Name Deadline -Value (ConvertTo-WauDeadlineValue $Deadline)
     Set-ItemProperty -LiteralPath $Path -Name AvailableVersion -Value $AvailableVersion
     Set-ItemProperty -LiteralPath $Path -Name PackageId -Value ([string]$App.Id)
     Set-ItemProperty -LiteralPath $Path -Name Source -Value $(if ($App.Source) { [string]$App.Source } else { 'winget' })
@@ -95,30 +117,25 @@ function Move-WauDeadlineScopeChildren {
                 Scope=$scope; UserSid=$sid
             }
             try {
-                $first = [datetime]::MinValue
-                $due = [datetime]::MinValue
-                if (-not [datetime]::TryParse([string]$props.FirstDetected, [ref]$first) -or
-                    -not [datetime]::TryParse([string]$props.Deadline, [ref]$due)) {
+                $first = ConvertFrom-WauDeadlineValue ([string]$props.FirstDetected)
+                $due = ConvertFrom-WauDeadlineValue ([string]$props.Deadline)
+                if (-not $first -or -not $due) {
                     throw 'Invalid deadline date.'
                 }
                 $destination = Get-WauDeadlineRegistryPath -App $app -DeadlineRegPath $DeadlineRegPath
                 $existing = Get-ItemProperty -LiteralPath $destination -ErrorAction SilentlyContinue
                 if ($existing) {
-                    $existingFirst = [datetime]::MaxValue
-                    $existingDue = [datetime]::MaxValue
-                    if ([datetime]::TryParse([string]$existing.FirstDetected, [ref]$existingFirst) -and $existingFirst -lt $first) {
-                        $first = $existingFirst
-                    }
-                    if ([datetime]::TryParse([string]$existing.Deadline, [ref]$existingDue) -and $existingDue -lt $due) {
-                        $due = $existingDue
-                    }
+                    $existingFirst = ConvertFrom-WauDeadlineValue ([string]$existing.FirstDetected)
+                    $existingDue = ConvertFrom-WauDeadlineValue ([string]$existing.Deadline)
+                    if ($existingFirst -and $existingFirst -lt $first) { $first = $existingFirst }
+                    if ($existingDue -and $existingDue -lt $due) { $due = $existingDue }
                 }
                 $version = if ($props.AvailableVersion) { [string]$props.AvailableVersion } else { '' }
                 Set-WauDeadlineLeafValues -Path $destination -App $app -FirstDetected $first -Deadline $due -AvailableVersion $version
                 $check = Get-ItemProperty -LiteralPath $destination -ErrorAction Stop
                 if ($check.IdentityKey -ne (Get-WauAppKey $app) -or
-                    $check.FirstDetected -ne $first.ToString('yyyy-MM-dd HH:mm:ss') -or
-                    $check.Deadline -ne $due.ToString('yyyy-MM-dd HH:mm:ss')) {
+                    $check.FirstDetected -ne (ConvertTo-WauDeadlineValue $first) -or
+                    $check.Deadline -ne (ConvertTo-WauDeadlineValue $due)) {
                     throw 'Source-level deadline verification failed.'
                 }
                 Remove-Item -LiteralPath $leaf.PSPath -Recurse -Force -ErrorAction Stop
@@ -158,10 +175,9 @@ function Convert-WauDeadlineRegistryLayout {
             continue
         }
 
-        $first = [datetime]::MinValue
-        $due = [datetime]::MinValue
-        if (-not [datetime]::TryParse([string]$props.FirstDetected, [ref]$first) -or
-            -not [datetime]::TryParse([string]$props.Deadline, [ref]$due)) {
+        $first = ConvertFrom-WauDeadlineValue ([string]$props.FirstDetected)
+        $due = ConvertFrom-WauDeadlineValue ([string]$props.Deadline)
+        if (-not $first -or -not $due) {
             Remove-WauLegacyDeadlineEntry -Entry $entry
             Write-ToLog "Deadline purged during registry migration (invalid dates): $packageId" 'Yellow'
             continue
@@ -175,14 +191,10 @@ function Convert-WauDeadlineRegistryLayout {
                 $mergedFirst = $first
                 $mergedDue = $due
                 if ($existing) {
-                    $existingFirst = [datetime]::MaxValue
-                    $existingDue = [datetime]::MaxValue
-                    if ([datetime]::TryParse([string]$existing.FirstDetected, [ref]$existingFirst) -and $existingFirst -lt $mergedFirst) {
-                        $mergedFirst = $existingFirst
-                    }
-                    if ([datetime]::TryParse([string]$existing.Deadline, [ref]$existingDue) -and $existingDue -lt $mergedDue) {
-                        $mergedDue = $existingDue
-                    }
+                    $existingFirst = ConvertFrom-WauDeadlineValue ([string]$existing.FirstDetected)
+                    $existingDue = ConvertFrom-WauDeadlineValue ([string]$existing.Deadline)
+                    if ($existingFirst -and $existingFirst -lt $mergedFirst) { $mergedFirst = $existingFirst }
+                    if ($existingDue -and $existingDue -lt $mergedDue) { $mergedDue = $existingDue }
                 }
                 $version = if ($props.AvailableVersion) { [string]$props.AvailableVersion } else { [string]$app.AvailableVersion }
                 Set-WauDeadlineLeafValues -Path $destination -App $app -FirstDetected $mergedFirst -Deadline $mergedDue -AvailableVersion $version
@@ -447,7 +459,7 @@ function Get-WauAccentPalette {
     }
 }
 function Show-WauScopeMigrationPrompt {
-    param($App, [string]$DisplayName)
+    param($App, [string]$DisplayName, [int]$TimeoutMinutes = 10)
 
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase -ErrorAction Stop
     if (-not ('Wau.Native.MigrationTheme' -as [type])) {
@@ -564,7 +576,6 @@ namespace Wau.Native {
         $window.FindName('ApproveButton').Content = 'Install with administrator privileges'
     }
 
-    $approved = $false
     $window.FindName('ApproveButton').Add_Click({ $script:WauMigrationApproved = $true; $window.DialogResult = $true })
     $window.FindName('CancelButton').Add_Click({ $script:WauMigrationApproved = $false; $window.DialogResult = $false })
     $window.Add_SourceInitialized({
@@ -572,12 +583,67 @@ namespace Wau.Native {
         [Wau.Native.MigrationTheme]::SetDarkTitleBar($handle, $dark)
     })
     $window.Add_Loaded({ $window.Activate(); $window.Topmost = $true })
-    $script:WauMigrationApproved = $false
+    # An unattended dialog must not hold the whole WAU run until the task limit.
+    $timeout = New-Object System.Windows.Threading.DispatcherTimer
+    $timeout.Interval = [TimeSpan]::FromMinutes($TimeoutMinutes)
+    $timeout.Add_Tick({ $timeout.Stop(); $window.Close() })
+    $timeout.Start()
+    $script:WauMigrationApproved = $null
     $null = $window.ShowDialog()
+    $timeout.Stop()
     $approved = $script:WauMigrationApproved
     Remove-Variable WauMigrationApproved -Scope Script -ErrorAction SilentlyContinue
-    return [bool]$approved
+    # $true = approved, $false = skipped by the user, $null = closed or timed out (ask again later).
+    return $approved
 }
+# Remembers "Skip" per package and version in the user's hive, so a declined
+# migration is not offered again until a newer version appears.
+$Script:WauDeclinedMigrationPath = 'HKCU:\Software\Romanitho\Winget-AutoUpdate\DeclinedScopeMigrations'
+
+function Test-WauScopeMigrationDeclined {
+    param($App, [string]$Path = $Script:WauDeclinedMigrationPath)
+    $declined = (Get-ItemProperty -LiteralPath $Path -Name $App.Id -ErrorAction SilentlyContinue).($App.Id)
+    return [bool]$declined -and $declined -eq [string]$App.AvailableVersion
+}
+
+function Set-WauScopeMigrationDeclined {
+    param($App, [string]$Path = $Script:WauDeclinedMigrationPath)
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $Path -Name $App.Id -Value ([string]$App.AvailableVersion)
+}
+
+$Script:WauReminderRegPath = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate\Reminders'
+
+function Get-WauNextPromptTime {
+    param([Parameter(Mandatory = $true)][string]$UserSid, [string]$Path = $Script:WauReminderRegPath)
+    $value = (Get-ItemProperty -LiteralPath $Path -Name $UserSid -ErrorAction SilentlyContinue).$UserSid
+    $parsed = [datetime]::MinValue
+    if ($value -and [datetime]::TryParse([string]$value, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::RoundtripKind, [ref]$parsed)) { return $parsed.ToLocalTime() }
+    return $null
+}
+
+function Set-WauPromptReminder {
+    param([Parameter(Mandatory = $true)][string]$UserSid, [Parameter(Mandatory = $true)][datetime]$At,
+          [string]$Path = $Script:WauReminderRegPath)
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $Path -Name $UserSid -Value $At.ToUniversalTime().ToString('o')
+    $task = Get-ScheduledTask -TaskName 'Winget-AutoUpdate-Reminder' -TaskPath '\WAU\' -ErrorAction SilentlyContinue
+    if (-not $task) { Write-ToLog 'Reminder task is missing; the prompt returns with the next scheduled run.' 'Yellow'; return }
+    # Keep other users' pending reminders; drop the ones already in the past.
+    $triggers = @($task.Triggers | Where-Object {
+        $start = [datetime]::MinValue
+        $_.StartBoundary -and [datetime]::TryParse($_.StartBoundary, [ref]$start) -and $start -gt (Get-Date)
+    })
+    $triggers += New-ScheduledTaskTrigger -Once -At $At
+    Set-ScheduledTask -TaskPath $task.TaskPath -TaskName $task.TaskName -Trigger $triggers | Out-Null
+}
+
+function Clear-WauPromptReminder {
+    param([Parameter(Mandatory = $true)][string]$UserSid, [string]$Path = $Script:WauReminderRegPath)
+    Remove-ItemProperty -LiteralPath $Path -Name $UserSid -ErrorAction SilentlyContinue
+}
+
 function Select-WauApprovedUpdates {
     param([array]$Apps, [scriptblock]$ConfirmMigration)
     foreach ($item in $Apps) {
@@ -718,6 +784,11 @@ function Invoke-WauUserOperation {
     if ($UserSid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$' -and $UserSid -notmatch '^S-1-12-1-\d+-\d+-\d+-\d+$') { throw 'Invalid target user SID.' }
     $requestId = [guid]::NewGuid().ToString('N')
     $root = Join-Path $Script:WorkingDir 'config\scope-requests'
+    # Requests left behind by a killed run would otherwise be answered before the
+    # current one. No request can outlive the 3 h task limit.
+    Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTimeUtc -lt [datetime]::UtcNow.AddHours(-4) } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     $directory = Join-Path $root $requestId
     New-Item -ItemType Directory -Path $directory -Force -ErrorAction Stop | Out-Null
     try {
@@ -734,6 +805,7 @@ function Invoke-WauUserOperation {
         Set-Acl -LiteralPath $responseDir.FullName -AclObject $responseAcl -ErrorAction Stop
         Write-WauAtomicJson (Join-Path $directory 'request.json') ([pscustomobject]@{
             RequestId=$requestId; UserSid=$UserSid; Operation=$Operation; Source=$Script:WingetSourceCustom; Apps=@($Apps)
+            ExpiresUtc=[datetime]::UtcNow.AddSeconds($TimeoutSeconds).ToString('o')
         })
         # Reuse WAU's fixed interactive task. Per-run tasks left orphaned entries
         # behind when a worker or WinGet call stalled.
@@ -820,6 +892,13 @@ function Invoke-WauUserRequest {
     throw 'Unknown user operation.'
 }
 
+function Test-WauUserRequestCurrent {
+    param($Request)
+    $expires = [datetime]::MinValue
+    return [datetime]::TryParse([string]$Request.ExpiresUtc, [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind, [ref]$expires) -and $expires.ToUniversalTime() -gt [datetime]::UtcNow
+}
+
 function Invoke-WauPendingUserOperation {
     if ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { return $false }
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -832,6 +911,9 @@ function Invoke-WauPendingUserOperation {
         try {
             $request = Get-Content -LiteralPath $requestPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
             if ($request.UserSid -ne $sid -or $request.RequestId -ne $directory.Name) { continue }
+            # SYSTEM has stopped waiting for an expired request; answering it would
+            # delay the current one. Requests without ExpiresUtc predate this check.
+            if (-not (Test-WauUserRequestCurrent -Request $request)) { continue }
             $response.RequestId = $request.RequestId
             $response.Apps = @(Invoke-WauUserRequest -Request $request)
             $response.Success = $true

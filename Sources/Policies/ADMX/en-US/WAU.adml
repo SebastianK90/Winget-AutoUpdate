@@ -203,7 +203,7 @@ Default: 8 hours when enabled.
 Notes:
 - The deadline clock starts the first time WAU detects a pending update and resets only if the app is successfully updated. A version bump does not reset the clock.
 - If the device is offline the clock starts on the first run after reconnection.
-- On shared or multi-user machines the snooze state (NextPromptTime) is machine-wide: one user dismissing the dialog postpones it for all users on that machine.</string>
+- The snooze state is stored per user: one user choosing "Remind Me" does not postpone the dialog for other users on the same machine.</string>
       <string id="UpdateDeadlineDays_Name">Update deadline enforcement (days)</string>
       <string id="UpdateDeadlineDays_Explain">If this policy is enabled, WAU will track pending updates and display a deadline prompt dialog to logged-in users rather than silently installing updates.
 
@@ -216,7 +216,7 @@ Default: 0 (disabled).
 Notes:
 - The deadline clock starts the first time WAU detects a pending update and resets only if the app is successfully updated. A version bump does not reset the clock.
 - If the device is offline the clock starts on the first run after reconnection.
-- On shared or multi-user machines the snooze state (NextPromptTime) is machine-wide: one user dismissing the dialog postpones it for all users on that machine.</string>
+- The snooze state is stored per user: one user choosing "Remind Me" does not postpone the dialog for other users on the same machine.</string>
       <string id="ReminderIntervalHours_Name">Update deadline reminder interval (hours)</string>
       <string id="ReminderIntervalHours_Explain">If this policy is enabled, you can set how many hours to wait before showing the deadline prompt dialog again after the user dismisses it ("Remind Me").
 

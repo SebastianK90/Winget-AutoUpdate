@@ -18,7 +18,7 @@
     User actions:
         "Update Now"            -- fires Winget-AutoUpdate-UpdateNow task for all apps
         "Update Selected (N)"   -- rewrites JSON with selected apps only, fires task, reminds for the rest
-        "Remind Me in X Hours"  -- writes NextPromptTime to HKLM, then exits
+        "Remind Me in X Hours"  -- stores a per-user reminder and schedules the Reminder task, then exits
 
     The X button is blocked to prevent users from thinking they are circumventing
     the system. A hidden auto-dismiss timer closes the dialog shortly before the
@@ -1156,67 +1156,15 @@ $window.ShowDialog() | Out-Null
 #endregion INTERACTION LOGIC
 
 #region ACT ON CHOICE
-$WAURegPath = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate'
-
+# Snooze is tracked per user and woken by the dedicated reminder task, so the
+# main task's schedule (owned by the MSI and WAU-Policies) is never modified.
 function Set-WAUSnoozeTrigger {
-    param(
-        [Parameter(Mandatory = $true)]
-        [int]$Hours
-    )
-
-    $nextPrompt = (Get-Date).AddHours($Hours)
-    $nextPromptTimeStr = $nextPrompt.ToString('o')
-
-    # 1. Write NextPromptTime to HKLM registry
-    try {
-        Set-ItemProperty -Path $WAURegPath -Name 'NextPromptTime' -Value $nextPromptTimeStr
-    }
-    catch { }
-
-    # 2. Schedule a one-time trigger on the main Winget-AutoUpdate task
-    # This guarantees WAU wakes up and re-prompts the user even if WAU is only
-    # scheduled to run at logon or on a daily/weekly interval.
-    try {
-        $wauTask = Get-ScheduledTask -TaskName 'Winget-AutoUpdate' -ErrorAction SilentlyContinue
-        if ($wauTask) {
-            $snoozeTrigger = New-ScheduledTaskTrigger -Once -At $nextPrompt
-            # Retain existing recurring triggers (Logon, Daily, Weekly) and discard expired Once triggers
-            $cleanTriggers = @($wauTask.Triggers | Where-Object {
-                if ($_.CimClass.CimClassName -ne 'MSFT_TaskTimeTrigger') { return $true }
-                $parsedDt = [DateTime]::MinValue
-                $_.StartBoundary -and [DateTime]::TryParse($_.StartBoundary, [ref]$parsedDt) -and $parsedDt -gt (Get-Date)
-            })
-            $cleanTriggers += $snoozeTrigger
-            Set-ScheduledTask -TaskPath $wauTask.TaskPath -TaskName $wauTask.TaskName -Trigger $cleanTriggers | Out-Null
-        }
-    }
-    catch { }
+    param([Parameter(Mandatory = $true)][int]$Hours)
+    try { Set-WauPromptReminder -UserSid $pendingData.Config.UserSid -At (Get-Date).AddHours($Hours) } catch { }
 }
 
 function Clear-WAUSnoozeTrigger {
-    # 1. Remove NextPromptTime from HKLM registry
-    Remove-ItemProperty -Path $WAURegPath -Name 'NextPromptTime' -ErrorAction SilentlyContinue
-
-    # 2. Remove pending/expired Once triggers on Winget-AutoUpdate
-    try {
-        $wauTask = Get-ScheduledTask -TaskName 'Winget-AutoUpdate' -ErrorAction SilentlyContinue
-        if ($wauTask) {
-            $cleanTriggers = @($wauTask.Triggers | Where-Object {
-                $_.CimClass.CimClassName -ne 'MSFT_TaskTimeTrigger'
-            })
-            if ($cleanTriggers.Count -ne $wauTask.Triggers.Count) {
-                if ($cleanTriggers.Count -gt 0) {
-                    Set-ScheduledTask -TaskPath $wauTask.TaskPath -TaskName $wauTask.TaskName -Trigger $cleanTriggers | Out-Null
-                }
-                else {
-                    # No recurring triggers remain -- set a harmless past-date trigger to avoid validation error
-                    $pastTrigger = New-ScheduledTaskTrigger -Once -At "01/01/1970"
-                    Set-ScheduledTask -TaskPath $wauTask.TaskPath -TaskName $wauTask.TaskName -Trigger $pastTrigger | Out-Null
-                }
-            }
-        }
-    }
-    catch { }
+    try { Clear-WauPromptReminder -UserSid $pendingData.Config.UserSid } catch { }
 }
 
 if ($script:Action -eq 'UpdateNow') {
@@ -1299,7 +1247,7 @@ if ($script:Action -eq 'UpdateNow') {
     else { Clear-WAUSnoozeTrigger }
 }
 elseif ($script:Action -eq 'Remind') {
-    # Snooze -- record NextPromptTime in registry AND set a one-time trigger on Winget-AutoUpdate
+    # Snooze -- per-user reminder plus a one-time trigger on the Winget-AutoUpdate-Reminder task
     Set-WAUSnoozeTrigger -Hours $reminderHours
 }
 # SilentDismiss: no action taken, no NextPromptTime written.

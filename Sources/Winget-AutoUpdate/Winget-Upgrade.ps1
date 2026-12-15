@@ -12,7 +12,9 @@ $null = & "$env:WINDIR\System32\cmd.exe" /c ""
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Script:ProgressPreference = [System.Management.Automation.ActionPreference]::SilentlyContinue
 
-# Set GitHub Repo
+# Set GitHub Repo. Self-update uses this fork's releases, never upstream's,
+# so an upstream release cannot replace WAU 3.0.
+[string]$Script:GitHub_Owner = "SebastianK90"
 [string]$Script:GitHub_Repo = "Winget-AutoUpdate"
 
 # Log initialization. Keep the protected SYSTEM audit separate from logs written
@@ -183,7 +185,10 @@ if (Test-Network) {
                 #Get Available Version
                 $Script:WAUAvailableVersion = Get-WAUAvailableVersion
                 #Compare
-                if ((Compare-SemVer -Version1 $WAUCurrentVersion -Version2 $WAUAvailableVersion) -lt 0) {
+                if (-not $WAUAvailableVersion) {
+                    Write-ToLog "No WAU release found at github.com/$GitHub_Owner/$GitHub_Repo; self-update skipped." "Yellow"
+                }
+                elseif ((Compare-SemVer -Version1 $WAUCurrentVersion -Version2 $WAUAvailableVersion) -lt 0) {
                     #If new version is available, update it
                     Write-ToLog "WAU Available version: $WAUAvailableVersion" "DarkYellow"
                     Update-WAU
@@ -329,7 +334,13 @@ if (Test-Network) {
         $Script:InstallOK = 0
         if ($DeadlineHours -gt 0) {
             if ($Script:IsSystem) {
-                Invoke-WauDeadlineCycle -DeadlineHours $DeadlineHours -ReminderIntervalHours $ReminderIntervalHours
+                try { Invoke-WauDeadlineCycle -DeadlineHours $DeadlineHours -ReminderIntervalHours $ReminderIntervalHours }
+                catch {
+                    # Deadlines stay untouched; the next run retries.
+                    Write-ToLog "Deadline cycle aborted: $($_.Exception.Message)" 'Red'
+                    New-Item "$WorkingDir\logs\error.txt" -Value "Deadline cycle aborted: $($_.Exception.Message)" -Force | Out-Null
+                    exit 1
+                }
             }
             else { Write-ToLog 'Deadline mode is coordinated by SYSTEM; use Run WAU to open the combined GUI.' }
             exit 0
@@ -354,16 +365,27 @@ if (Test-Network) {
                             continue
                         }
 
+                        if (Test-WauScopeMigrationDeclined -App $app) {
+                            Write-ToLog "$($app.Name): Migration to machine scope was already declined for $($app.AvailableVersion)." "Gray"
+                            continue
+                        }
+
                         $cleanAppName = Get-WauCleanAppName $app.Name $app.Version
-                        if (Show-WauScopeMigrationPrompt -App $app -DisplayName $cleanAppName) {
+                        $answer = Show-WauScopeMigrationPrompt -App $app -DisplayName $cleanAppName
+                        if ($answer -eq $true) {
                             Write-ToLog "$($app.Name): User approved migration to machine scope." "Cyan"
                             $app.Name = $cleanAppName
                             $app | Add-Member NoteProperty TargetScope 'machine' -Force
                             $app | Add-Member NoteProperty RequiresScopeMigration $true -Force
                             $app | Add-Member NoteProperty ScopeMigrationApproved $true -Force
                         }
-                        else {
+                        elseif ($answer -eq $false) {
+                            Set-WauScopeMigrationDeclined -App $app
                             Write-ToLog "$($app.Name): Migration to machine scope declined by user." "Yellow"
+                            continue
+                        }
+                        else {
+                            Write-ToLog "$($app.Name): Migration prompt closed without an answer; asking again next run." "Yellow"
                             continue
                         }
                     }
