@@ -1,3 +1,4 @@
+Blizzard.BattleNet
 Brave.Brave*
 Google.Chrome*
 Microsoft.Edge*
