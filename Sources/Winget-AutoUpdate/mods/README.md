@@ -1,4 +1,4 @@
-### Mods for WAU (if Network is active/any Winget is installed/running as SYSTEM):
+### Mods for WAU (if Network is active/any Winget is installed/running as SYSTEM)
 Custom script should be placed here.  
 A script **Template** `_WAU-mods-template.ps1` is included to get you started.  
 Rename it to `_WAU-mods.ps1` if you want to activate/run it via `Winget-Upgrade.ps1`.
@@ -6,7 +6,7 @@ Rename it to `_WAU-mods.ps1` if you want to activate/run it via `Winget-Upgrade.
 ...likewise `_WAU-mods-postsys.ps1` can be used to do things at the end of the **SYSTEM context WAU** process.<br>
 A script **Template** `_WAU-mods-postsys-template.ps1` is included to get you started.
 
-### AppID Pre/During/Post install/uninstall:
+### AppID Pre/During/Post install/uninstall
 Custom scripts should be placed here.  
 A script **Template** and **Mods Functions** are included as an **example** to get you started...  
 
@@ -29,42 +29,42 @@ If **AppID**`-preinstall.ps1`/`-preuninstall.ps1` returns `$false`, the install/
 A script **Template** for an all-purpose mod (`_WAU-notinstalled-template.ps1`) is included in which actions can be taken if an upgrade/install fails for any **AppID** (any individual `AppID-notinstalled.ps1` overrides this global one)
 Name it `_WAU-notinstalled.ps1` for activation
 
-### Winget native parameters:
+### Winget native parameters
 You can customize winget behavior per-app using **text files** (**.txt**) with specific suffixes:
 
 #### 1. **AppID-override.txt** (Full installer control)
 Replaces ALL default installer arguments. Does NOT use `-h` (silent mode).
 > Example:  
->  **Adobe.Acrobat.Reader.64-bit-override.txt** with the content:
->  ```
->  "-sfx_nu /sAll /rs /msi EULA_ACCEPT=YES DISABLEDESKTOPSHORTCUT=1"
+> **Adobe.Acrobat.Reader.64-bit-override.txt** with the content:
+> ```
+> "-sfx_nu /sAll /rs /msi EULA_ACCEPT=YES DISABLEDESKTOPSHORTCUT=1"
 >  ```
 
 #### 2. **AppID-custom.txt** (Add to installer arguments)
 Adds extra arguments to the default installer arguments. Uses `-h` (silent mode).
 > Example:  
->  **ShareX.ShareX-custom.txt** with the content:
->  ```
->  /MERGETASKS=!CreateDesktopIcon
+> **ShareX.ShareX-custom.txt** with the content:
+> ```
+> /MERGETASKS=!CreateDesktopIcon
 >  ```
 
 #### 3. **AppID-arguments.txt** (Winget-level parameters) ⭐ NEW
 Passes additional **winget parameters** (not installer arguments). Uses `-h` (silent mode).
 > Example:  
->  **Mozilla.Firefox-arguments.txt** with the content:
->  ```
->  --locale pl
+> **Mozilla.Firefox-arguments.txt** with the content:
+> ```
+> --locale pl
 
 > Example:  
->  **Cloudflare.Warp-arguments.txt** with the content:
->  ```
->  --skip-dependencies
+> **Cloudflare.Warp-arguments.txt** with the content:
+> ```
+> --skip-dependencies
 >  ```
 
 > Example:  
->  **Microsoft.VisualStudio.2022.Community-arguments.txt** with multiple arguments:
->  ```
->  --locale en-US --architecture x64 --skip-dependencies
+> **Microsoft.VisualStudio.2022.Community-arguments.txt** with multiple arguments:
+> ```
+> --locale en-US --architecture x64 --skip-dependencies
 >  ```
 
 **Common use cases for `-arguments.txt`:**
@@ -92,6 +92,19 @@ If you must use the base package ID (e.g., `Mozilla.Firefox`), create a `{AppID}
 .\winget-install.ps1 -AppIDs "Mozilla.Firefox --locale sv-SE"
 .\winget-install.ps1 -AppIDs "7zip.7zip --version 23.01 --architecture x64"
 ```
-Note: File-based `-arguments.txt` has priority over command-line arguments.
-
 **Template:** See `_AppID-arguments-template.txt` for more examples and documentation.
+
+#### 4. **AppID-deferral.txt** (Per-App Deferral Override) ⭐ NEW
+Overrides the global package deferral period for a specific application.
+Contains a single integer representing the number of days to postpone updates after release in `winget-pkgs`.
+> Example:  
+> **Google.Chrome-deferral.txt** with content `0` to exempt Google Chrome from global deferral and update it immediately upon release:
+> ```
+> 0
+>  ```
+> Example:  
+> **VideoLAN.VLC-deferral.txt** with content `14` to defer VLC updates for 14 days after release:
+> ```
+> 14
+>  ```
+
