@@ -7,6 +7,11 @@
     preference to "Machine". This ensures applications are installed
     for all users when running in system context.
 
+    In system context it also sets the archive extraction method to "tar".
+    WinGet's default extraction (Windows shell API) fails as SYSTEM with
+    HRESULT 0x80010105, which breaks every zip and portable
+    package ("Failed to extract the contents of the archive").
+
 .EXAMPLE
     Add-ScopeMachine
 
@@ -16,35 +21,41 @@
     - User: %LOCALAPPDATA%\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState
 #>
 function Add-ScopeMachine {
+    param(
+        [bool]$IsSystem = [System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem,
+        [string]$SettingsPath
+    )
 
     # Determine settings path based on execution context
-    if ([System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
-        $SettingsPath = "$Env:windir\System32\config\systemprofile\AppData\Local\Microsoft\WinGet\Settings\defaultState\settings.json"
-    }
-    else {
-        $SettingsPath = "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\settings.json"
+    if (-not $SettingsPath) {
+        if ($IsSystem) {
+            $SettingsPath = "$Env:windir\System32\config\systemprofile\AppData\Local\Microsoft\WinGet\Settings\defaultState\settings.json"
+        }
+        else {
+            $SettingsPath = "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\settings.json"
+        }
     }
 
-    $ConfigFile = @{}
-
-    # Load existing settings or create new file
+    # Load existing settings (excluding comment lines) or start with an empty object
+    $ConfigFile = $null
     if (Test-Path $SettingsPath) {
-        # Parse JSON, excluding comment lines
-        $ConfigFile = Get-Content -Path $SettingsPath | Where-Object { $_ -notmatch '//' } | ConvertFrom-Json
+        $ConfigFile = Get-Content -Path $SettingsPath | Where-Object { $_ -notmatch '^\s*//' } | Out-String | ConvertFrom-Json
     }
     else {
         New-Item -Path $SettingsPath -Force | Out-Null
     }
+    if (-not $ConfigFile) { $ConfigFile = [pscustomobject]@{} }
 
-    # Add or update the installBehavior.preferences.scope setting
-    if ($ConfigFile.installBehavior.preferences) {
-        Add-Member -InputObject $ConfigFile.installBehavior.preferences -MemberType NoteProperty -Name "scope" -Value "Machine" -Force
+    # Keep any other installBehavior settings and only add or update our keys
+    if (-not $ConfigFile.installBehavior) {
+        Add-Member -InputObject $ConfigFile -MemberType NoteProperty -Name "installBehavior" -Value ([pscustomobject]@{}) -Force
     }
-    else {
-        # Create the nested structure if it doesn't exist
-        $Scope = New-Object PSObject -Property $(@{scope = "Machine" })
-        $Preference = New-Object PSObject -Property $(@{preferences = $Scope })
-        Add-Member -InputObject $ConfigFile -MemberType NoteProperty -Name "installBehavior" -Value $Preference -Force
+    if (-not $ConfigFile.installBehavior.preferences) {
+        Add-Member -InputObject $ConfigFile.installBehavior -MemberType NoteProperty -Name "preferences" -Value ([pscustomobject]@{}) -Force
+    }
+    Add-Member -InputObject $ConfigFile.installBehavior.preferences -MemberType NoteProperty -Name "scope" -Value "Machine" -Force
+    if ($IsSystem) {
+        Add-Member -InputObject $ConfigFile.installBehavior -MemberType NoteProperty -Name "archiveExtractionMethod" -Value "tar" -Force
     }
 
     # Save the updated settings

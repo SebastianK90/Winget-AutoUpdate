@@ -35,7 +35,8 @@ function Invoke-WauDeadlineCycle {
                 $app = [pscustomobject]@{ Id=[string]$item.Id; Name=[string]$item.Name; Version=[string]$item.Version
                     AvailableVersion=[string]$item.AvailableVersion; Scope='user'; UserSid=$userSid; Source=$Script:WingetSourceCustom
                     UserInstallerSupport= if ($item.UserInstallerSupport -in @('Supported','Unavailable','Unknown')) { $item.UserInstallerSupport } else { 'Unknown' }
-                    MachineInstallerSupport= if ($item.MachineInstallerSupport -in @('Supported','Unavailable','Unknown')) { $item.MachineInstallerSupport } else { 'Unknown' } }
+                    MachineInstallerSupport= if ($item.MachineInstallerSupport -in @('Supported','Unavailable','Unknown')) { $item.MachineInstallerSupport } else { 'Unknown' }
+                }
                 $app | Add-Member NoteProperty Key (Get-WauAppKey $app)
                 $apps += $app
             }

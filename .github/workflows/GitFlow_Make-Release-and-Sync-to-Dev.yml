@@ -39,10 +39,13 @@ jobs:
       - name: Get final Release Version
         id: release_version
         shell: bash
+        env:
+          # Branch names are user input: pass them via env, never expand them into the script
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           # Extract version from branch name if it's a release branch
-          if [[ "${{ github.event.pull_request.head.ref }}" =~ ^release/ ]]; then
-            VERSION=$(echo "${{ github.event.pull_request.head.ref }}" | sed -E 's/^release\///')
+          if [[ "$HEAD_REF" =~ ^release/ ]]; then
+            VERSION=$(echo "$HEAD_REF" | sed -E 's/^release\///')
             echo "Version extracted from release branch: $VERSION"
           else
             # Fetch the latest stable version for hotfix

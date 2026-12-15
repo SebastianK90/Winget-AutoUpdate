@@ -15,7 +15,7 @@ function Get-WingetOutdatedApps {
     # A printed table with no parsable row means the output format changed. Treating
     # it as "nothing outdated" would purge every deadline, so fail instead.
     if (-not $catalog.Count -and $result.Output -match '(?m)^\s*-{5,}\s*$') {
-        throw 'Unrecognised WinGet table format; inventory rejected.'
+        throw 'Unrecognized WinGet table format; inventory rejected.'
     }
     foreach ($app in $catalog) {
         $app | Add-Member NoteProperty Scope $Scope
