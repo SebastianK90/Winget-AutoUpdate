@@ -5,6 +5,8 @@
 .DESCRIPTION
     Runs a scope-bound WinGet upgrade (explicitly approved migration: install),
     verifies the installed version in that scope, and reports the result.
+    Machine upgrades whose installed type is offered only without a scope
+    declaration are retried once with that installer type fixed instead.
 
 .PARAMETER app
     PSCustomObject with Name, Id, Version, AvailableVersion properties.
@@ -46,9 +48,12 @@ Function Update-App ($app, $src = "winget") {
     }
 
     # Helper function to build winget command parameters
-    function Get-WingetParams ($Command, $ModsArguments) {
+    function Get-WingetParams ($Command, $ModsArguments, $ScopelessInstallerType) {
         $params = @($Command, "--id", $app.Id, "-e", "--accept-package-agreements", "--accept-source-agreements", "-s", $src,
-            '--scope', $targetScope, '--version', $app.AvailableVersion, '--disable-interactivity')
+            '--version', $app.AvailableVersion, '--disable-interactivity')
+        # Scope-less installers are selected by their fixed type instead of --scope.
+        if ($ScopelessInstallerType) { $params += @('--installer-type', $ScopelessInstallerType) }
+        else { $params += @('--scope', $targetScope) }
         if ($Command -eq 'upgrade' -and $app.Version -eq 'Unknown') { $params += '--include-unknown' }
 
         if ($ModsArguments) {
@@ -113,6 +118,23 @@ Function Update-App ($app, $src = "winget") {
     & $Winget @wingetArgs | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
     $updateExitCode = $LASTEXITCODE
 
+    # Narrow exception to the scope binding: WinGet ignores installers without a
+    # scope declaration once --scope is passed. If that leaves only another
+    # install technology (0x8A15008E, nothing was installed), retry a machine
+    # upgrade once with the installed EXE-family type fixed instead of --scope.
+    # The result is still verified in the machine scope below.
+    if ($command -eq 'upgrade' -and $targetScope -eq 'machine' -and $updateExitCode -eq -1978335090) {
+        $scopelessType = Get-WauScopelessInstallerType -App $app -Source $src
+        if ($scopelessType) {
+            Write-ToLog "Installer '$scopelessType' declares no scope; retrying machine upgrade with --installer-type $scopelessType" 'Yellow'
+            $cmd = Get-WingetParams $command $ModsArguments $scopelessType
+            Write-ToLog "-> $($cmd.Log)"
+            $wingetArgs = $cmd.Params
+            & $Winget @wingetArgs | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
+            $updateExitCode = $LASTEXITCODE
+        }
+    }
+
     # Upgrade mod (also used for *-install.ps1, see Test-Mods)
     if ($ModsUpgrade) {
         Write-ToLog "Running upgrade mod..." "DarkYellow"
@@ -122,7 +144,7 @@ Function Update-App ($app, $src = "winget") {
     # An upgrade mod may finish the update itself, so then trust the scoped version check.
     $ConfirmInstall = ($updateExitCode -eq 0 -or $ModsUpgrade) -and (Confirm-Installation $app.Id $app.AvailableVersion $src -Scope $targetScope)
 
-    # A failed upgrade stays failed. Never retry as an unscoped/forced install.
+    # Otherwise a failed upgrade stays failed. Never retry as an unscoped/forced install.
 
     # Post-install mods
     if ($ConfirmInstall -and $ModsInstalled) {

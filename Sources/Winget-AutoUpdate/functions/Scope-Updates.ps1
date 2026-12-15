@@ -374,9 +374,12 @@ function ConvertFrom-WauWingetTable {
 }
 
 function Get-WauInstallerSupport {
-    param($App, [ValidateSet('user','machine')][string]$Scope, [string]$Source)
-    $result = Invoke-WauWinget -Arguments @('show', '--id', $App.Id, '--exact', '--version', $App.AvailableVersion,
-        '--source', $Source, '--scope', $Scope, '--accept-source-agreements', '--disable-interactivity')
+    param($App, [ValidateSet('user','machine','any')][string]$Scope, [string]$Source, [string]$InstallerType)
+    $arguments = @('show', '--id', $App.Id, '--exact', '--version', $App.AvailableVersion,
+        '--source', $Source, '--accept-source-agreements', '--disable-interactivity')
+    if ($Scope -ne 'any') { $arguments += @('--scope', $Scope) }
+    if ($InstallerType) { $arguments += @('--installer-type', $InstallerType) }
+    $result = Invoke-WauWinget -Arguments $arguments
     if ($result.ExitCode -ne 0) { return 'Unknown' }
     # A selected non-Store installer has a required SHA256. show can return 0 even
     # when no applicable installer exists; its exit code alone is not sufficient.
@@ -395,6 +398,23 @@ function Get-WauInstallerSupport {
         if ($detail.Count -eq 1 -and $detail[0] -notmatch ':' -and $result.Output.Contains("[$($App.Id)]")) { return 'Unavailable' }
     }
     return 'Unknown'
+}
+
+# Returns the EXE-family installer type (inno, exe, nullsoft, burn) that the
+# manifest offers only WITHOUT a scope declaration, or $null. WinGet drops such
+# installers as soon as --scope is passed, so a machine app installed with one
+# fails with UPDATE_INSTALL_TECHNOLOGY_MISMATCH when another installer type
+# (e.g. portable) declares the scope. Installers that declare any scope are
+# never returned, so the caller cannot land in the wrong scope.
+function Get-WauScopelessInstallerType {
+    param($App, [string]$Source)
+    foreach ($type in @('inno', 'exe', 'nullsoft', 'burn')) {
+        if ((Get-WauInstallerSupport $App any $Source $type) -ne 'Supported') { continue }
+        if ((Get-WauInstallerSupport $App machine $Source $type) -eq 'Supported') { continue }
+        if ((Get-WauInstallerSupport $App user $Source $type) -eq 'Supported') { continue }
+        return $type
+    }
+    return $null
 }
 
 function Set-WauScopePlan {

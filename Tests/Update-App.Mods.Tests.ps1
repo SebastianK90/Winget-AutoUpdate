@@ -7,9 +7,15 @@ BeforeAll {
     . (Join-Path $functions 'Get-AppInfo.ps1')
     . (Join-Path $functions 'Start-NotifTask.ps1')
     . (Join-Path $functions 'Update-App.ps1')
+    . (Join-Path $functions 'Scope-Updates.ps1')
 
     # Stand-in for winget.exe: records its arguments and returns the configured exit code.
-    function Invoke-FakeWinget { $script:WingetCalls += , @($args); $global:LASTEXITCODE = $script:WingetExit }
+    # WingetExit may be an array: one exit code per call, in order.
+    function Invoke-FakeWinget {
+        $script:WingetCalls += , @($args)
+        $codes = @($script:WingetExit)
+        $global:LASTEXITCODE = $codes[[math]::Min($script:WingetCalls.Count, $codes.Count) - 1]
+    }
     function Set-Mod([string]$Name, [string]$Content = '# mod') { Set-Content -Path (Join-Path "$WorkingDir\mods" $Name) -Value $Content }
 }
 
@@ -81,5 +87,52 @@ Describe 'Update-App with mods' {
         Update-App $app
         $WingetCalls.Count | Should -Be 0
         Should -Invoke Write-ToLog -ParameterFilter { $LogMsg -like 'Update skipped: override/custom*' } -Times 1
+    }
+}
+
+Describe 'Update-App with installers that declare no scope' {
+
+    BeforeEach {
+        $script:WorkingDir = Join-Path $TestDrive ([Guid]::NewGuid())
+        New-Item -ItemType Directory -Path "$WorkingDir\mods" -Force | Out-Null
+        $script:IsSystem = $true
+        $script:InstallOK = 0
+        $script:Winget = 'Invoke-FakeWinget'
+        $script:WingetCalls = @()
+        $script:LogFile = Join-Path $TestDrive 'updates.log'
+        $script:NotifLocale = [xml]'<local><outputs><output><title>t</title><message>m</message></output></outputs></local>'
+        $script:app = [pscustomobject]@{ Id = 'Rem0o.FanControl'; Name = 'FanControl'; Version = '287'; AvailableVersion = '289'; Scope = 'machine'; UserSid = ''; Source = 'winget' }
+        Mock Write-ToLog {}
+        Mock Start-NotifTask {}
+        Mock Get-AppInfo { $null }
+        Mock Confirm-Installation { $true }
+        Mock Get-WauScopelessInstallerType { 'inno' }
+    }
+
+    It 'retries a machine upgrade once with the installer type instead of --scope after a technology mismatch' {
+        $script:WingetExit = @(-1978335090, 0)
+        Update-App $app
+        $WingetCalls.Count | Should -Be 2
+        $WingetCalls[0] | Should -Contain '--scope'
+        $WingetCalls[1] | Should -Not -Contain '--scope'
+        $WingetCalls[1][([array]::IndexOf($WingetCalls[1], '--installer-type') + 1)] | Should -Be 'inno'
+        Should -Invoke Confirm-Installation -ParameterFilter { $Scope -eq 'machine' } -Times 1
+        $script:InstallOK | Should -Be 1
+    }
+
+    It 'does not retry when every matching installer declares a scope' {
+        $script:WingetExit = -1978335090
+        Mock Get-WauScopelessInstallerType { $null }
+        Update-App $app
+        $WingetCalls.Count | Should -Be 1
+        $script:InstallOK | Should -Be 0
+    }
+
+    It 'does not retry other failures' {
+        $script:WingetExit = 1
+        Mock Confirm-Installation { $false }
+        Update-App $app
+        $WingetCalls.Count | Should -Be 1
+        Should -Invoke Get-WauScopelessInstallerType -Times 0
     }
 }
