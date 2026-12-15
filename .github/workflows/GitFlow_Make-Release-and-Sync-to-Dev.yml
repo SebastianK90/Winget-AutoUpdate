@@ -31,7 +31,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          token: ${{ secrets.GH_PAT_SYNC }}
+          token: ${{ secrets.GH_PAT_SYNC || github.token }}
           lfs: "true"
           fetch-depth: 0
 
@@ -113,12 +113,13 @@ jobs:
           echo " - $admxZip SHA256: $ADMXSHA"
           echo "admx_sha=$ADMXSHA" >> $env:GITHUB_OUTPUT
 
-      # Step 4: Create stable GitHub release with all artifacts
+      # Step 4: Create GitHub release with all artifacts
       - name: Create release
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
           tag: v${{ steps.release_version.outputs.NextSemVer }}
-          prerelease: false  # This is a stable release
+          # shortcut: 3.0.0 ships as a pre-release; set back to false for the first stable fork release.
+          prerelease: true
           generateReleaseNotes: true
           immutableCreate: true
           name: WAU ${{ steps.release_version.outputs.NextSemVer }}
@@ -127,8 +128,8 @@ jobs:
             ## Files
             |Files|Hash (SHA256)|Downloads|
             |---|---|---|
-            |[WAU.msi](https://github.com/Romanitho/Winget-AutoUpdate/releases/download/v${{ steps.release_version.outputs.NextSemVer }}/WAU.msi) (x64)|`${{ steps.build_project.outputs.msi_sha }}`|<picture>![WAU.msi](https://img.shields.io/github/downloads/Romanitho/Winget-AutoUpdate/v${{ steps.release_version.outputs.NextSemVer }}/WAU.msi?style=flat-square&label=&color=blue)</picture>|
-            |[${{ steps.build_project.outputs.admx_zip_name }}](https://github.com/Romanitho/Winget-AutoUpdate/releases/download/v${{ steps.release_version.outputs.NextSemVer }}/${{ steps.build_project.outputs.admx_zip_name }})|`${{ steps.build_project.outputs.admx_sha }}`|<picture>![${{ steps.build_project.outputs.admx_zip_name }}](https://img.shields.io/github/downloads/Romanitho/Winget-AutoUpdate/v${{ steps.release_version.outputs.NextSemVer }}/${{ steps.build_project.outputs.admx_zip_name }}?style=flat-square&label=&color=blue)</picture>|
+            |[WAU.msi](https://github.com/${{ github.repository }}/releases/download/v${{ steps.release_version.outputs.NextSemVer }}/WAU.msi) (x64)|`${{ steps.build_project.outputs.msi_sha }}`|<picture>![WAU.msi](https://img.shields.io/github/downloads/${{ github.repository }}/v${{ steps.release_version.outputs.NextSemVer }}/WAU.msi?style=flat-square&label=&color=blue)</picture>|
+            |[${{ steps.build_project.outputs.admx_zip_name }}](https://github.com/${{ github.repository }}/releases/download/v${{ steps.release_version.outputs.NextSemVer }}/${{ steps.build_project.outputs.admx_zip_name }})|`${{ steps.build_project.outputs.admx_sha }}`|<picture>![${{ steps.build_project.outputs.admx_zip_name }}](https://img.shields.io/github/downloads/${{ github.repository }}/v${{ steps.release_version.outputs.NextSemVer }}/${{ steps.build_project.outputs.admx_zip_name }}?style=flat-square&label=&color=blue)</picture>|
             ___
 
   sync:
@@ -140,7 +141,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          token: ${{ secrets.GH_PAT_SYNC }}
+          token: ${{ secrets.GH_PAT_SYNC || github.token }}
 
       # Step 5: Configure Git for merge back to develop
       - name: Configure Git

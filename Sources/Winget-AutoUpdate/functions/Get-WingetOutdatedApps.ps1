@@ -9,8 +9,9 @@ function Get-WingetOutdatedApps {
         throw "WinGet inventory failed ($($result.ExitCode)): $($result.Output)"
     }
     $sid = if ($Scope -eq 'user') { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } else { '' }
-    $catalog = if ($result.Details) { @(ConvertFrom-WauWingetDetails -Text $result.Output -Source $src -Upgrade) }
-               else { @(ConvertFrom-WauWingetTable -Text $result.Output -Upgrade) }
+    # Outer @() keeps a single row an array: PS 5.1 unrolls it and PSCustomObject has no .Count there.
+    $catalog = @(if ($result.Details) { ConvertFrom-WauWingetDetails -Text $result.Output -Source $src -Upgrade }
+                 else { ConvertFrom-WauWingetTable -Text $result.Output -Upgrade })
     # A printed table with no parsable row means the output format changed. Treating
     # it as "nothing outdated" would purge every deadline, so fail instead.
     if (-not $catalog.Count -and $result.Output -match '(?m)^\s*-{5,}\s*$') {

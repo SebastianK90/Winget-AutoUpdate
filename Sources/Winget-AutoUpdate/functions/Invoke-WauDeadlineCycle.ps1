@@ -44,6 +44,7 @@ function Invoke-WauDeadlineCycle {
     }
     # Retain scope/SID identity even when a package exists twice.
     $apps = @($apps | Sort-Object Key -Unique)
+    Write-ToLog "Deadline cycle: $($apps.Count) update(s) available" 'Gray'
     Convert-WauDeadlineRegistryLayout -Apps $apps
     foreach ($app in $apps) {
         $app | Add-Member NoteProperty BlockReason (Get-WauBlockReason $app) -Force
@@ -142,7 +143,7 @@ function Invoke-WauDeadlineCycle {
     # Device-wide value from earlier versions; reminders are now per user.
     Remove-ItemProperty 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate' -Name NextPromptTime -ErrorAction SilentlyContinue
     $next = Get-WauNextPromptTime -UserSid $userSid
-    if ($next -and $next -gt (Get-Date)) { return }
+    if ($next -and $next -gt (Get-Date)) { Write-ToLog "Update prompt snoozed until $next" 'Gray'; return }
     Start-UpdatePromptTask -PendingApps $promptApps -ReminderIntervalHours $ReminderIntervalHours `
         -CompanyName $Script:WAUConfig.WAU_CompanyName -UserSid $userSid -InventoryComplete $inventoryComplete
 }
