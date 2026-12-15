@@ -12,7 +12,9 @@ $null = & "$env:WINDIR\System32\cmd.exe" /c ""
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Script:ProgressPreference = [System.Management.Automation.ActionPreference]::SilentlyContinue
 
-# Set GitHub Repo
+# Set GitHub Repo. Self-update uses this fork's releases, never upstream's,
+# so an upstream release cannot replace WAU 3.0.
+[string]$Script:GitHub_Owner = "SebastianK90"
 [string]$Script:GitHub_Repo = "Winget-AutoUpdate"
 
 # Log initialization. Keep the protected SYSTEM audit separate from logs written
@@ -183,7 +185,10 @@ if (Test-Network) {
                 #Get Available Version
                 $Script:WAUAvailableVersion = Get-WAUAvailableVersion
                 #Compare
-                if ((Compare-SemVer -Version1 $WAUCurrentVersion -Version2 $WAUAvailableVersion) -lt 0) {
+                if (-not $WAUAvailableVersion) {
+                    Write-ToLog "No WAU release found at github.com/$GitHub_Owner/$GitHub_Repo; self-update skipped." "Yellow"
+                }
+                elseif ((Compare-SemVer -Version1 $WAUCurrentVersion -Version2 $WAUAvailableVersion) -lt 0) {
                     #If new version is available, update it
                     Write-ToLog "WAU Available version: $WAUAvailableVersion" "DarkYellow"
                     Update-WAU
