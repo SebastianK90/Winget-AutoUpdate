@@ -329,7 +329,13 @@ if (Test-Network) {
         $Script:InstallOK = 0
         if ($DeadlineHours -gt 0) {
             if ($Script:IsSystem) {
-                Invoke-WauDeadlineCycle -DeadlineHours $DeadlineHours -ReminderIntervalHours $ReminderIntervalHours
+                try { Invoke-WauDeadlineCycle -DeadlineHours $DeadlineHours -ReminderIntervalHours $ReminderIntervalHours }
+                catch {
+                    # Deadlines stay untouched; the next run retries.
+                    Write-ToLog "Deadline cycle aborted: $($_.Exception.Message)" 'Red'
+                    New-Item "$WorkingDir\logs\error.txt" -Value "Deadline cycle aborted: $($_.Exception.Message)" -Force | Out-Null
+                    exit 1
+                }
             }
             else { Write-ToLog 'Deadline mode is coordinated by SYSTEM; use Run WAU to open the combined GUI.' }
             exit 0
@@ -354,16 +360,27 @@ if (Test-Network) {
                             continue
                         }
 
+                        if (Test-WauScopeMigrationDeclined -App $app) {
+                            Write-ToLog "$($app.Name): Migration to machine scope was already declined for $($app.AvailableVersion)." "Gray"
+                            continue
+                        }
+
                         $cleanAppName = Get-WauCleanAppName $app.Name $app.Version
-                        if (Show-WauScopeMigrationPrompt -App $app -DisplayName $cleanAppName) {
+                        $answer = Show-WauScopeMigrationPrompt -App $app -DisplayName $cleanAppName
+                        if ($answer -eq $true) {
                             Write-ToLog "$($app.Name): User approved migration to machine scope." "Cyan"
                             $app.Name = $cleanAppName
                             $app | Add-Member NoteProperty TargetScope 'machine' -Force
                             $app | Add-Member NoteProperty RequiresScopeMigration $true -Force
                             $app | Add-Member NoteProperty ScopeMigrationApproved $true -Force
                         }
-                        else {
+                        elseif ($answer -eq $false) {
+                            Set-WauScopeMigrationDeclined -App $app
                             Write-ToLog "$($app.Name): Migration to machine scope declined by user." "Yellow"
+                            continue
+                        }
+                        else {
+                            Write-ToLog "$($app.Name): Migration prompt closed without an answer; asking again next run." "Yellow"
                             continue
                         }
                     }

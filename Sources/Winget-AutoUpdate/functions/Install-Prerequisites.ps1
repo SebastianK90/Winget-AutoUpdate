@@ -132,16 +132,6 @@ function Install-Prerequisites {
 
         # === Check WinGet CLI ===
         try {
-            # Get latest WinGet version from GitHub
-            $WinGetReleaseApiUrl = 'https://api.github.com/repos/microsoft/winget-cli/releases/latest'
-            $WinGetAvailableVersion = ((Invoke-WebRequest $WinGetReleaseApiUrl -UseBasicParsing | ConvertFrom-Json)[0].tag_name).TrimStart("v")
-        }
-        catch {
-            # Fallback to known version if API fails
-            $WinGetAvailableVersion = "1.11.430"
-        }
-
-        try {
             # Get currently installed WinGet version
             $WingetInfo = (Get-Item "$env:ProgramFiles\WindowsApps\Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe\winget.exe").VersionInfo | Sort-Object -Property FileVersionRaw
             $WingetCmd = $WingetInfo[-1].FileName
@@ -150,6 +140,25 @@ function Install-Prerequisites {
         catch {
             Write-ToLog "WinGet is not installed" "Red"
             $WinGetInstalledVersion = "0.0.0"
+        }
+
+        # Only replace WinGet when it is missing or older than the minimum WAU needs.
+        # Newer releases reach devices through the Store/App Installer servicing;
+        # checking GitHub on every run of every client hits API limits behind NAT.
+        $WinGetMinimumVersion = "1.11.430"
+        if ((Compare-SemVer -Version1 $WinGetInstalledVersion -Version2 $WinGetMinimumVersion) -ge 0) {
+            $WinGetAvailableVersion = $WinGetInstalledVersion
+        }
+        else {
+            try {
+                # Get latest WinGet version from GitHub
+                $WinGetReleaseApiUrl = 'https://api.github.com/repos/microsoft/winget-cli/releases/latest'
+                $WinGetAvailableVersion = ((Invoke-WebRequest $WinGetReleaseApiUrl -UseBasicParsing | ConvertFrom-Json)[0].tag_name).TrimStart("v")
+            }
+            catch {
+                # Fallback to the minimum version if the API fails
+                $WinGetAvailableVersion = $WinGetMinimumVersion
+            }
         }
 
         Write-ToLog "WinGet installed version: $WinGetInstalledVersion | WinGet available version: $WinGetAvailableVersion"

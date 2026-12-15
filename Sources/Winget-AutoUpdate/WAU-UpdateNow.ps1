@@ -160,7 +160,7 @@ try {
             else { $allowed += $selected }
         }
         if ($allowed.Count -gt 0) {
-            $completed = @(Invoke-WauUserOperation -Operation Update -UserSid $request.UserSid -Apps $allowed -TimeoutSeconds 10800)
+            $completed = @(Invoke-WauUserOperation -Operation Update -UserSid $request.UserSid -Apps $allowed -TimeoutSeconds 5400)  # well below the 3 h task limit, so failures are still handled
             $completed = @(Confirm-WauUserUpdateResults -Apps $allowed -Completed $completed -UserSid $request.UserSid)
             foreach ($entry in $completed) {
                 # A user response can only acknowledge one of its approved user updates.

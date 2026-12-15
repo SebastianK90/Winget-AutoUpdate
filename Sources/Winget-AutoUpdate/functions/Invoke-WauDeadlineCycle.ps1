@@ -110,7 +110,7 @@ function Invoke-WauDeadlineCycle {
         try {
             Write-ToLog "Installing $($expiredUserApps.Count) overdue user-scoped update(s) for $userSid"
             $completed = @(Invoke-WauUserOperation -Operation Update -UserSid $userSid `
-                -Apps $expiredUserApps -TimeoutSeconds 10800)
+                -Apps $expiredUserApps -TimeoutSeconds 5400)  # well below the 3 h task limit, so failures are still handled
             $completed = @(Confirm-WauUserUpdateResults -Apps $expiredUserApps -Completed $completed -UserSid $userSid)
             foreach ($app in $expiredUserApps) {
                 # The worker response is user-writable. Accept completion only when
@@ -139,10 +139,10 @@ function Invoke-WauDeadlineCycle {
         Write-ToLog 'All pending updates are deferred; skipping the update prompt.' 'Gray'
         return
     }
-    $reg = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate'
-    $next = (Get-ItemProperty $reg -Name NextPromptTime -ErrorAction SilentlyContinue).NextPromptTime
-    $date = [datetime]::MinValue
-    if ($next -and [datetime]::TryParse($next, [ref]$date) -and $date -gt (Get-Date)) { return }
+    # Device-wide value from earlier versions; reminders are now per user.
+    Remove-ItemProperty 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate' -Name NextPromptTime -ErrorAction SilentlyContinue
+    $next = Get-WauNextPromptTime -UserSid $userSid
+    if ($next -and $next -gt (Get-Date)) { return }
     Start-UpdatePromptTask -PendingApps $promptApps -ReminderIntervalHours $ReminderIntervalHours `
         -CompanyName $Script:WAUConfig.WAU_CompanyName -UserSid $userSid -InventoryComplete $inventoryComplete
 }
