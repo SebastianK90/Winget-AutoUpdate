@@ -88,29 +88,10 @@ Describe 'Update-App with mods' {
         $WingetCalls.Count | Should -Be 0
         Should -Invoke Write-ToLog -ParameterFilter { $LogMsg -like 'Update skipped: override/custom*' } -Times 1
     }
-}
-
-Describe 'Update-App with installers that declare no scope' {
-
-    BeforeEach {
-        $script:WorkingDir = Join-Path $TestDrive ([Guid]::NewGuid())
-        New-Item -ItemType Directory -Path "$WorkingDir\mods" -Force | Out-Null
-        $script:IsSystem = $true
-        $script:InstallOK = 0
-        $script:Winget = 'Invoke-FakeWinget'
-        $script:WingetCalls = @()
-        $script:LogFile = Join-Path $TestDrive 'updates.log'
-        $script:NotifLocale = [xml]'<local><outputs><output><title>t</title><message>m</message></output></outputs></local>'
-        $script:app = [pscustomobject]@{ Id = 'Rem0o.FanControl'; Name = 'FanControl'; Version = '287'; AvailableVersion = '289'; Scope = 'machine'; UserSid = ''; Source = 'winget' }
-        Mock Write-ToLog {}
-        Mock Start-NotifTask {}
-        Mock Get-AppInfo { $null }
-        Mock Confirm-Installation { $true }
-        Mock Get-WauScopelessInstallerType { 'inno' }
-    }
 
     It 'retries a machine upgrade once with the installer type instead of --scope after a technology mismatch' {
         $script:WingetExit = @(-1978335090, 0)
+        Mock Get-WauScopelessInstallerType { 'inno' }
         Update-App $app
         $WingetCalls.Count | Should -Be 2
         $WingetCalls[0] | Should -Contain '--scope'
@@ -131,6 +112,7 @@ Describe 'Update-App with installers that declare no scope' {
     It 'does not retry other failures' {
         $script:WingetExit = 1
         Mock Confirm-Installation { $false }
+        Mock Get-WauScopelessInstallerType { 'inno' }
         Update-App $app
         $WingetCalls.Count | Should -Be 1
         Should -Invoke Get-WauScopelessInstallerType -Times 0
