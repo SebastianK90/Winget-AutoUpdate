@@ -100,3 +100,23 @@ Describe 'Prompt reminders' -Skip:(-not $IsWindows -and $PSVersionTable.PSVersio
         Get-WauNextPromptTime -UserSid 'S-1-5-21-1-2-3-1001' -Path $Path | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Get-WauScopelessInstallerType' {
+    BeforeAll { $script:fc = [pscustomobject]@{ Id = 'Rem0o.FanControl'; AvailableVersion = '289' } }
+
+    It 'returns a type that is only selectable without --scope' {
+        # FanControl: inno without scope, portable zip with scope.
+        Mock Get-WauInstallerSupport { if ($Scope -eq 'any' -and $InstallerType -eq 'inno') { 'Supported' } else { 'Unknown' } }
+        Get-WauScopelessInstallerType $fc winget | Should -Be 'inno'
+    }
+
+    It 'ignores types that declare the machine or user scope' {
+        Mock Get-WauInstallerSupport { if ($Scope -in 'any', 'user') { 'Supported' } else { 'Unknown' } }
+        Get-WauScopelessInstallerType $fc winget | Should -BeNullOrEmpty
+    }
+
+    It 'returns nothing when no EXE-family installer exists' {
+        Mock Get-WauInstallerSupport { 'Unknown' }
+        Get-WauScopelessInstallerType $fc winget | Should -BeNullOrEmpty
+    }
+}
