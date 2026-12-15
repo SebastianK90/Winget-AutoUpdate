@@ -6,7 +6,7 @@ function Get-WauBlockReason {
             if (-not @($included | Where-Object { $App.Id -like $_ }).Count) { return 'Not in allowlist' }
         }
         else {
-            $excluded = @(Get-ExcludedApps)
+            $excluded = @(Get-ExcludedApps -App $App)
             if (@($excluded | Where-Object { $App.Id -like $_ }).Count) { return 'Excluded by policy/list' }
         }
     }
@@ -59,7 +59,14 @@ function Invoke-WauDeadlineCycle {
             if (-not $app.IsDeferred) { $app.BlockReason = 'No compatible installer for existing scope' }
             $app.CanUpdate = $false
         }
-        Set-UpdateDeadline -App $app -DeadlineHours $DeadlineHours
+        # While deferred by policy, the deadline clock starts only when the deferral ends.
+        $deferEnd = $null
+        $parsedEnd = [datetime]::MinValue
+        if ($app.IsDeferred -and $app.DeferUntil -and
+            [datetime]::TryParseExact([string]$app.DeferUntil, 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsedEnd)) {
+            $deferEnd = $parsedEnd
+        }
+        Set-UpdateDeadline -App $app -DeadlineHours $DeadlineHours -StartAfter $deferEnd
     }
     # Do not purge another user's deadlines or treat a failed scan as an empty scan.
     $deadlines = @(Get-UpdateDeadlines)

@@ -40,7 +40,8 @@ You can exclude apps from the update job (for instance, apps you want to keep at
 WAU supports **Mix & Match** exclusions: if multiple sources are present, they are automatically merged and deduplicated:
 - **Group Policy (GPO)**: Defined by administrators under `HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate\BlackList`.
 - **Machine Admin File**: Place `excluded_apps.txt` in the WAU install folder (e.g. `C:\Program Files\Winget-AutoUpdate\excluded_apps.txt`).
-- **User Profile File (Non-Admin)**: Standard users can manage their own exclusions in their personal user profile at `%LocalAppData%\Winget-AutoUpdate\excluded_apps.txt` (or `%UserProfile%\excluded_apps.txt`). This requires no administrator privileges or permission changes.
+- **Shared User File (Non-Admin)**: `%ProgramData%\Winget-AutoUpdate\excluded_apps.txt`. Applies to user-scoped apps of all users only, never to machine-scoped apps.
+- **User Profile File (Non-Admin)**: Standard users can manage their own exclusions in their personal user profile at `%LocalAppData%\Winget-AutoUpdate\excluded_apps.txt` (or `%UserProfile%\excluded_apps.txt`). This requires no administrator privileges. These entries apply only to that user's own user-scoped apps, also when the SYSTEM task updates them; they never affect machine-scoped apps or other users.
 - **Default Fallback**: If no custom exclusions exist across GPO, machine, or user files, WAU automatically falls back to `config\default_excluded_apps.txt`.
 - Empty lines and lines starting with `#` are treated as comments and ignored.
 - It is not recommended to edit `config\default_excluded_apps.txt` directly as it may be overwritten on WAU app updates.
