@@ -31,7 +31,7 @@ You can also download the latest release of the add-on [WAU Settings GUI (for Wi
 
 ## Configurations
 ### Keep some apps out of Winget-AutoUpdate
-WAU supports two mutually exclusive list modes. Blocklist (default - excluded_apps.txt) and Allowlist (included_apps.txt). 
+WAU supports two mutually exclusive list modes. Blocklist (default - excluded_apps.txt) and Allowlist (included_apps.txt).
 - Each list should be one winget package ID per line (not the app name or display string - use the ID from `winget list` or `winget search`).
 - Each list can contain wildcards (*). For instance `Mozilla.Firefox*` will match all Firefox variants.
 
