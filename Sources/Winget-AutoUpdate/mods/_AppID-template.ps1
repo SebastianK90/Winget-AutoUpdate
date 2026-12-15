@@ -89,7 +89,7 @@ $RenFile = ""
 $NewName = ""
 
 # Copy file/directory. Example:
-# $CopyFile = "C:\Logfiles"
+# $CopyFile = "C:\LogFiles"
 # $CopyTo = "C:\Drawings\Logs"
 $CopyFile = ""
 $CopyTo = ""

@@ -20,53 +20,8 @@ try {
     if (-not $Script:Winget) { throw 'WinGet was not found in the user context.' }
     $Script:WAUConfig = Get-WAUConfig
     $Script:WingetSourceCustom = $request.Source
-    if ($request.Operation -eq 'Scan') {
-        $response.Apps = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-        foreach ($app in $response.Apps) {
-            $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
-            $machineSupport = if ($userSupport -eq 'Unavailable') {
-                Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
-            } else { 'Unknown' }
-            $app | Add-Member NoteProperty UserInstallerSupport $userSupport -Force
-            $app | Add-Member NoteProperty MachineInstallerSupport $machineSupport -Force
-        }
-    }
-    elseif ($request.Operation -eq 'Plan') {
-        $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-        $planned = @()
-        foreach ($selected in @($request.Apps)) {
-            $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
-            if (-not $app) { continue }
-            $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
-            $machineSupport = if ($userSupport -eq 'Unavailable') {
-                Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
-            } else { 'Unknown' }
-            $planned += [pscustomobject]@{
-                Key=$app.Key; Id=$app.Id; AvailableVersion=$app.AvailableVersion
-                UserInstallerSupport=$userSupport
-                MachineInstallerSupport=$machineSupport
-            }
-        }
-        $response.Apps = $planned
-    }
-    elseif ($request.Operation -eq 'Verify') {
-        $response.Apps = @(Get-WauUserVersionEvidence -Apps $request.Apps -Source $request.Source)
-    }
-    elseif ($request.Operation -eq 'Update') {
-        $null = Get-NotifLocale
-        $Script:InstallOK = 0
-        $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-        $completed = @()
-        foreach ($selected in @($request.Apps)) {
-            $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
-            if (-not $app) { Write-ToLog "Selected update changed or disappeared: $($selected.Id)" 'Yellow'; continue }
-            $before = $Script:InstallOK
-            Update-App $app -src $request.Source
-            if ($Script:InstallOK -gt $before) { $completed += [pscustomobject]@{ Key=$app.Key; Id=$app.Id } }
-        }
-        $response.Apps = $completed
-    }
-    else { throw 'Unknown user operation.' }
+    if ($request.Operation -eq 'Update') { $null = Get-NotifLocale }
+    $response.Apps = @(Invoke-WauUserRequest -Request $request)
     $response.Success = $true
 }
 catch { $response.Error = $_.Exception.Message; Write-ToLog $response.Error 'Red' }

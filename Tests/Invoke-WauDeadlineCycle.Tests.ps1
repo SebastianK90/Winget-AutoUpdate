@@ -19,15 +19,11 @@ Describe 'Set-UpdateDeadline with a deferral' {
         Mock Write-ToLog {}
     }
 
-    It 'starts the clock at the end of the deferral' {
-        $deferEnd = (Get-Date).AddDays(5)
-        Set-UpdateDeadline -App $app -DeadlineHours 24 -DeadlineRegPath $RegPath -StartAfter $deferEnd
-        $entry = Get-ItemProperty (Get-WauDeadlineRegistryPath -App $app -DeadlineRegPath $RegPath)
-        [datetime]$entry.Deadline | Should -BeGreaterThan $deferEnd.AddHours(23.9)
-    }
-
-    It 'moves an existing earlier deadline behind the deferral' {
-        Set-UpdateDeadline -App $app -DeadlineHours 24 -DeadlineRegPath $RegPath
+    It '<Name>' -ForEach @(
+        @{ Name = 'starts the clock at the end of the deferral'; HasEarlierDeadline = $false }
+        @{ Name = 'moves an existing earlier deadline behind the deferral'; HasEarlierDeadline = $true }
+    ) {
+        if ($HasEarlierDeadline) { Set-UpdateDeadline -App $app -DeadlineHours 24 -DeadlineRegPath $RegPath }
         $deferEnd = (Get-Date).AddDays(5)
         Set-UpdateDeadline -App $app -DeadlineHours 24 -DeadlineRegPath $RegPath -StartAfter $deferEnd
         $entry = Get-ItemProperty (Get-WauDeadlineRegistryPath -App $app -DeadlineRegPath $RegPath)

@@ -78,8 +78,8 @@ function Start-NotifTask {
         $XMLbinding.Attributes.Append($XMLbindingAtt1) | Out-Null
 
         # Add icon image if available
-        $XMLimagepath = "$WorkingDir\icons\$MessageType.png"
-        if (Test-Path $XMLimagepath) {
+        $XMLImagePath = "$WorkingDir\icons\$MessageType.png"
+        if (Test-Path $XMLImagePath) {
             $XMLimage = $ToastTemplate.CreateElement("image")
             $XMLbinding.AppendChild($XMLimage) | Out-Null
             $XMLimageAtt1 = $ToastTemplate.CreateAttribute("placement")

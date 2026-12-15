@@ -97,7 +97,7 @@ $processingError = $null
 $completedKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 try {
     $request = Get-Content -LiteralPath $claimedPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ([datetime]::UtcNow - [datetime]::Parse($request.CreatedUtc).ToUniversalTime() -gt [timespan]::FromHours(2)) { throw 'Update selection expired. Please scan again.' }
+    if ([datetime]::UtcNow - [datetime]::Parse($request.CreatedUtc).ToUniversalTime() -gt [TimeSpan]::FromHours(2)) { throw 'Update selection expired. Please scan again.' }
     $source = $Script:WingetSourceCustom
     $freshMachine = @(Get-WingetOutdatedApps -src $source -Scope machine)
     $freshUser = @()

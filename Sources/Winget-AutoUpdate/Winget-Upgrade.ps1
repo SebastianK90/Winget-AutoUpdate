@@ -297,7 +297,7 @@ if (Test-Network) {
         #region DEADLINE CONFIG
         # Read update deadline settings. Both contexts need to know if deadline mode
         # is active: SYSTEM manages deadlines, user context detects user-scoped apps.
-        # DeadlineHours = 0 means deadline mode is disabled -- normal silent update behaviour applies.
+        # DeadlineHours = 0 means deadline mode is disabled -- normal silent update behavior applies.
         [int]$DeadlineHours = 0
         [int]$ReminderIntervalHours = 2
         if (![string]::IsNullOrWhiteSpace($WAUConfig.WAU_UpdateDeadlineHours)) {

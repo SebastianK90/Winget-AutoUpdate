@@ -19,7 +19,7 @@
 #>
 function Test-ListPath ($ListPath, $UseWhiteList, $WingetUpdatePath) {
     # Enable TLS 1.2 for secure connections
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 #DevSkim: ignore DS440020 Hard-coded SSL/TLS Protocol
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 # DevSkim: ignore DS440020,DS440001 - Windows PowerShell 5.1 (.NET Framework) does not enable TLS 1.2 by default
         
     $ListType = if ($UseWhiteList) { "included_apps.txt" } else { "excluded_apps.txt" }
     $LocalList = Join-Path $WingetUpdatePath $ListType

@@ -133,8 +133,8 @@ function Install-Prerequisites {
         # === Check WinGet CLI ===
         try {
             # Get latest WinGet version from GitHub
-            $WinGeturl = 'https://api.github.com/repos/microsoft/winget-cli/releases/latest'
-            $WinGetAvailableVersion = ((Invoke-WebRequest $WinGeturl -UseBasicParsing | ConvertFrom-Json)[0].tag_name).TrimStart("v")
+            $WinGetReleaseApiUrl = 'https://api.github.com/repos/microsoft/winget-cli/releases/latest'
+            $WinGetAvailableVersion = ((Invoke-WebRequest $WinGetReleaseApiUrl -UseBasicParsing | ConvertFrom-Json)[0].tag_name).TrimStart("v")
         }
         catch {
             # Fallback to known version if API fails

@@ -24,7 +24,7 @@ If this policy is disabled or not configured, the default is No.</string>
       <string id="DisableAutoUpdate_Name">Disable WAU AutoUpdate</string>
       <string id="DisableAutoUpdate_Explain">This policy setting specifies whether to Disable WAU AutoUpdate or not:
 By default, WAU AutoUpdate is disabled.
-It will not overwrite the configurations, icons (if personalised),
+It will not overwrite the configurations, icons (if personalized),
 excluded_apps list...
 
 If this policy is disabled or not configured, the default is Yes (Disabled).</string>
@@ -96,7 +96,7 @@ If this policy is not configured or disabled, Updates Interval: (1. Daily).</str
 
 If this policy is disabled or not configured, the default is No.</string>
       <string id="UpdatesAtTime_Name">Updates at Time</string>
-      <string id="UpdatesAtTime_Explain">If this policy is enabled, you can configure the Sheduled Task Update time:
+      <string id="UpdatesAtTime_Explain">If this policy is enabled, you can configure the Scheduled Task Update time:
     From 01:00 to 24:00 (Military/24 Hour Time)
 
 If this policy is not configured or disabled, Updates at Time: (06:00 AM).</string>
