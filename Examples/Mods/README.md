@@ -6,11 +6,11 @@ This folder is not part of the MSI: copy the file you need into the mods folder 
 installed WAU (`<install location>\mods`, by default `C:\Program Files\Winget-AutoUpdate\mods`)
 or into the folder that the `ModsPath` policy points to, then adjust the settings at the top.
 
-| Example | Hook | What it does |
-| --- | --- | --- |
-| [OpenWhisperSystems.Signal-preinstall.ps1](OpenWhisperSystems.Signal-preinstall.ps1) | before the update | Asks the signed-in user (also from SYSTEM, via `WTSSendMessage`) to close the app. Yes closes it, No or no answer postpones the update to the next run. |
-| [Notepad++.Notepad++-installed.ps1](Notepad++.Notepad++-installed.ps1) | after a confirmed update | Removes the built-in updater and an optional desktop shortcut again. |
-| [_WAU-notinstalled.ps1](_WAU-notinstalled.ps1) | after any failed update | Writes a warning to the Application event log for monitoring. |
+| Example                                                                              | Hook                     | What it does                                                                                                                                            |
+|--------------------------------------------------------------------------------------|--------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [OpenWhisperSystems.Signal-preinstall.ps1](OpenWhisperSystems.Signal-preinstall.ps1) | before the update        | Asks the signed-in user (also from SYSTEM, via `WTSSendMessage`) to close the app. Yes closes it, No or no answer postpones the update to the next run. |
+| [Notepad++.Notepad++-installed.ps1](Notepad++.Notepad++-installed.ps1)               | after a confirmed update | Removes the built-in updater and an optional desktop shortcut again.                                                                                    |
+| [_WAU-notinstalled.ps1](_WAU-notinstalled.ps1)                                       | after any failed update  | Writes a warning to the Application event log for monitoring.                                                                                           |
 
 To use an example for another app, rename it to `<AppID>-<hook>.ps1` with the exact
 WinGet ID, e.g. `Mozilla.Firefox-preinstall.ps1`, and change the process names or paths.
