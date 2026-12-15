@@ -168,13 +168,8 @@
   ],
   "overrides": [
     {
-      "filename": [
-        "**/*.ps1",
-        "**/*.psm1"
-      ],
-      "ignoreRegExpList": [
-        "/`[0abefnrtv]/g"
-      ]
+      "filename": ["**/*.ps1", "**/*.psm1"],
+      "ignoreRegExpList": ["/`[0abefnrtv]/g"]
     }
   ]
 }
