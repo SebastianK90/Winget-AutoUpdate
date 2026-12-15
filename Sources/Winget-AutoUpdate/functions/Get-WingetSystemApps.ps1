@@ -20,7 +20,7 @@
 function Get-WingetSystemApps {
     Param(
         [Parameter(Position = 0, Mandatory = $True, HelpMessage = "You MUST supply value for winget repo, we need it")]
-        [ValidateNotNullorEmpty()]
+        [ValidateNotNullOrEmpty()]
         [string]$src
     )
 

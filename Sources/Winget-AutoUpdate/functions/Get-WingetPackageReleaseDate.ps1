@@ -60,7 +60,7 @@ function Get-WingetPackageReleaseDate {
     begin {
         # Ensure TLS 1.2 is enabled for PowerShell 5.1 compatibility
         try {
-            [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
+            [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12 # DevSkim: ignore DS440020,DS440001 - Windows PowerShell 5.1 (.NET Framework) does not enable TLS 1.2 by default
         } catch {
             # Ignore if runtime doesn't allow setting SecurityProtocol
         }
@@ -71,6 +71,27 @@ function Get-WingetPackageReleaseDate {
         }
         if (-not [string]::IsNullOrWhiteSpace($Token)) {
             $headers["Authorization"] = "Bearer $($Token.Trim())"
+        }
+        # Converts one winget-pkgs commit feed entry into the result object
+        function ConvertFrom-WingetPkgsAtomEntry ($Entry, $PackageId, $FallbackVersion) {
+            $commitUrl  = $Entry.link.href
+            $prNumber   = if ($Entry.title -match '#(\d+)') { [int]$Matches[1] } else { $null }
+            $relDateUtc = [datetime]::Parse(
+                $Entry.updated,
+                [System.Globalization.CultureInfo]::InvariantCulture,
+                [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+            )
+            [PSCustomObject]@{
+                Id               = $PackageId
+                LatestVersion    = if ($Entry.title -match 'version\s+([^\s\(\)#]+)') { $Matches[1] } else { $FallbackVersion }
+                ReleaseDateUtc   = $relDateUtc
+                ReleaseDateLocal = $relDateUtc.ToLocalTime()
+                Source           = "AtomFeed"
+                PullRequest      = $prNumber
+                PullRequestUrl   = if ($prNumber) { "https://github.com/microsoft/winget-pkgs/pull/$prNumber" } else { $null }
+                CommitSha        = if ($Entry.id -match 'Commit/([a-f0-9]{40})') { $Matches[1] } else { $commitUrl.Split('/')[-1] }
+                CommitUrl        = $commitUrl
+            }
         }
     }
 
@@ -104,28 +125,7 @@ function Get-WingetPackageReleaseDate {
                         $matched = @($entries | Where-Object { $_.title -match [regex]::Escape($targetVer) })
                         $selected = if ($matched.Count -gt 0) { $matched[$matched.Count - 1] } else { $entries[$entries.Count - 1] }
 
-                        $commitUrl = $selected.link.href
-                        $sha       = if ($selected.id -match 'Commit/([a-f0-9]{40})') { $Matches[1] } else { $commitUrl.Split('/')[-1] }
-                        $prNumber  = if ($selected.title -match '#(\d+)') { [int]$Matches[1] } else { $null }
-                        $prUrl     = if ($prNumber) { "https://github.com/microsoft/winget-pkgs/pull/$prNumber" } else { $null }
-                        $ver       = if ($selected.title -match 'version\s+([^\s\(\)#]+)') { $Matches[1] } else { $targetVer }
-                        $relDateUtc = [datetime]::Parse(
-                            $selected.updated,
-                            [System.Globalization.CultureInfo]::InvariantCulture,
-                            [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
-                        )
-
-                        $atomResult = [PSCustomObject]@{
-                            Id               = $Id
-                            LatestVersion    = $ver
-                            ReleaseDateUtc   = $relDateUtc
-                            ReleaseDateLocal = $relDateUtc.ToLocalTime()
-                            Source           = "AtomFeed"
-                            PullRequest      = $prNumber
-                            PullRequestUrl   = $prUrl
-                            CommitSha        = $sha
-                            CommitUrl        = $commitUrl
-                        }
+                        $atomResult = ConvertFrom-WingetPkgsAtomEntry -Entry $selected -PackageId $Id -FallbackVersion $targetVer
                     }
                 } catch {
                     Write-Verbose "Version-specific atom feed for '$Id' ($targetVer) failed: $_"
@@ -138,28 +138,7 @@ function Get-WingetPackageReleaseDate {
                     $matched = @($entries | Where-Object { $_.title -match [regex]::Escape($targetVer) })
                     if ($matched.Count -gt 0) {
                         $selected = $matched[$matched.Count - 1]
-                        $commitUrl = $selected.link.href
-                        $sha       = if ($selected.id -match 'Commit/([a-f0-9]{40})') { $Matches[1] } else { $commitUrl.Split('/')[-1] }
-                        $prNumber  = if ($selected.title -match '#(\d+)') { [int]$Matches[1] } else { $null }
-                        $prUrl     = if ($prNumber) { "https://github.com/microsoft/winget-pkgs/pull/$prNumber" } else { $null }
-                        $ver       = if ($selected.title -match 'version\s+([^\s\(\)#]+)') { $Matches[1] } else { $targetVer }
-                        $relDateUtc = [datetime]::Parse(
-                            $selected.updated,
-                            [System.Globalization.CultureInfo]::InvariantCulture,
-                            [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
-                        )
-
-                        $atomResult = [PSCustomObject]@{
-                            Id               = $Id
-                            LatestVersion    = $ver
-                            ReleaseDateUtc   = $relDateUtc
-                            ReleaseDateLocal = $relDateUtc.ToLocalTime()
-                            Source           = "AtomFeed"
-                            PullRequest      = $prNumber
-                            PullRequestUrl   = $prUrl
-                            CommitSha        = $sha
-                            CommitUrl        = $commitUrl
-                        }
+                        $atomResult = ConvertFrom-WingetPkgsAtomEntry -Entry $selected -PackageId $Id -FallbackVersion $targetVer
                     }
                 }
             } else {
@@ -167,29 +146,7 @@ function Get-WingetPackageReleaseDate {
                 $pkgFeedUrl = "https://github.com/microsoft/winget-pkgs/commits/master/manifests/$firstChar/$path.atom"
                 $entries = @(Invoke-RestMethod -Uri $pkgFeedUrl -ErrorAction Stop)
                 if ($entries.Count -gt 0) {
-                    $latest    = $entries[0]
-                    $commitUrl = $latest.link.href
-                    $sha       = if ($latest.id -match 'Commit/([a-f0-9]{40})') { $Matches[1] } else { $commitUrl.Split('/')[-1] }
-                    $prNumber  = if ($latest.title -match '#(\d+)') { [int]$Matches[1] } else { $null }
-                    $prUrl     = if ($prNumber) { "https://github.com/microsoft/winget-pkgs/pull/$prNumber" } else { $null }
-                    $ver       = if ($latest.title -match 'version\s+([^\s\(\)#]+)') { $Matches[1] } else { $null }
-                    $relDateUtc = [datetime]::Parse(
-                        $latest.updated,
-                        [System.Globalization.CultureInfo]::InvariantCulture,
-                        [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
-                    )
-
-                    $atomResult = [PSCustomObject]@{
-                        Id               = $Id
-                        LatestVersion    = $ver
-                        ReleaseDateUtc   = $relDateUtc
-                        ReleaseDateLocal = $relDateUtc.ToLocalTime()
-                        Source           = "AtomFeed"
-                        PullRequest      = $prNumber
-                        PullRequestUrl   = $prUrl
-                        CommitSha        = $sha
-                        CommitUrl        = $commitUrl
-                    }
+                    $atomResult = ConvertFrom-WingetPkgsAtomEntry -Entry $entries[0] -PackageId $Id -FallbackVersion $null
                 }
             }
 

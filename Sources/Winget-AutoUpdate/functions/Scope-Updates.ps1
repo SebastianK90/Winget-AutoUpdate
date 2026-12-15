@@ -302,6 +302,18 @@ function Test-WauWingetDetails {
     return $Script:WauHasListDetails
 }
 
+# Runs a non-interactive "winget list" query. Details tells the caller whether
+# the output is in --details format (newer WinGet) or the classic table.
+function Invoke-WauWingetList {
+    param([string[]]$Arguments)
+    $details = [bool](Test-WauWingetDetails)
+    $listArguments = @('list') + $Arguments + @('--accept-source-agreements', '--disable-interactivity')
+    if ($details) { $listArguments += '--details' }
+    $result = Invoke-WauWinget -Arguments $listArguments
+    $result | Add-Member -NotePropertyName Details -NotePropertyValue $details -Force
+    return $result
+}
+
 # New WinGet releases expose untruncated identities with list --details. The
 # position of the installed version and the source [version] line are independent
 # of UI language. Prefer this over terminal-column parsing whenever available.
@@ -317,7 +329,7 @@ function ConvertFrom-WauWingetDetails {
         [pscustomobject]@{Name=$block.Groups['name'].Value;Id=$id;Version=$block.Groups['version'].Value.Trim()
             AvailableVersion=$available.Groups['version'].Value.Trim()}
     }
-    if ($clean -match '(?m)^\S[^\r\n]* \[[^\]\r\n]+\]$' -and -not $blocks.Count) { throw 'Unrecognised WinGet detailed inventory format.' }
+    if ($clean -match '(?m)^\S[^\r\n]* \[[^\]\r\n]+\]$' -and -not $blocks.Count) { throw 'Unrecognized WinGet detailed inventory format.' }
 }
 
 # WinGet renders tables in terminal cells, not UTF-16 offsets. Pad wide characters
@@ -358,7 +370,7 @@ function Get-WauInstallerSupport {
     # when no applicable installer exists; its exit code alone is not sufficient.
     if ($result.Output -match '(?im)^\s+[^\r\n:]*SHA256\s*:\s*[0-9a-f]{64}\s*$') { return 'Supported' }
     # show ends with an installer section. With no applicable installer it contains
-    # one indented warning instead of key:value fields (ShowFlow.cpp). Recognise
+    # one indented warning instead of key:value fields (ShowFlow.cpp). Recognize
     # the structure rather than an English/German translation. Store product IDs
     # contain a colon and deliberately remain Unknown here, never machine-only.
     $lines = @($result.Output -split '\r?\n')
@@ -484,12 +496,11 @@ namespace Wau.Native {
     }
 
     [xml]$xaml = @"
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Winget Auto Update" Width="590" SizeToContent="Height"
+<Window Title="Winget Auto Update" Width="590" SizeToContent="Height"
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
         Topmost="True" ShowInTaskbar="True" Background="$windowBg"
-        FontFamily="Segoe UI Variable Display, Segoe UI">
+        FontFamily="Segoe UI Variable Display, Segoe UI"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><!-- DevSkim: ignore DS137138 - XAML namespace names, never fetched -->
   <Grid Margin="22">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
@@ -617,7 +628,7 @@ namespace Wau.Native {
         $active = @()
         for ($index = 0; $index -lt $count; $index++) {
             $pointer = [IntPtr]::Add($buffer, $index * $size)
-            $entry = [Runtime.InteropServices.Marshal]::PtrToStructure($pointer, [type][Wau.Native.WtsSessionInfo])
+            $entry = [Runtime.InteropServices.Marshal]::PtrToStructure($pointer, [type][Wau.Native.WtsSessionInfo]) # DevSkim: ignore DS104456 - reads the WTS_SESSION_INFO array returned by WTSEnumerateSessions
             if ($entry.State -eq [Wau.Native.WtsConnectState]::Active -and $entry.SessionId -gt 0) {
                 $active += [int]$entry.SessionId
             }
@@ -755,6 +766,60 @@ function Invoke-WauUserOperation {
     }
 }
 
+# Runs one scope request (Scan/Plan/Verify/Update) in the requesting user's
+# context and returns its apps; shared by WAU-UserWorker.ps1 and the pending
+# operation handler below.
+function Invoke-WauUserRequest {
+    param([Parameter(Mandatory = $true)]$Request)
+    if ($request.Operation -eq 'Scan') {
+        $apps = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
+        foreach ($app in $apps) {
+            $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
+            $machineSupport = if ($userSupport -eq 'Unavailable') {
+                Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
+            } else { 'Unknown' }
+            $app | Add-Member NoteProperty UserInstallerSupport $userSupport -Force
+            $app | Add-Member NoteProperty MachineInstallerSupport $machineSupport -Force
+        }
+        return $apps
+    }
+    elseif ($request.Operation -eq 'Plan') {
+        $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
+        $planned = @()
+        foreach ($selected in @($request.Apps)) {
+            $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
+            if (-not $app) { continue }
+            $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
+            $machineSupport = if ($userSupport -eq 'Unavailable') {
+                Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
+            } else { 'Unknown' }
+            $planned += [pscustomobject]@{
+                Key=$app.Key; Id=$app.Id; AvailableVersion=$app.AvailableVersion
+                UserInstallerSupport=$userSupport
+                MachineInstallerSupport=$machineSupport
+            }
+        }
+        return $planned
+    }
+    elseif ($request.Operation -eq 'Verify') {
+        return @(Get-WauUserVersionEvidence -Apps $request.Apps -Source $request.Source)
+    }
+    elseif ($request.Operation -eq 'Update') {
+        $Script:InstallOK = 0
+        $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
+        $completed = @()
+        foreach ($selected in @($request.Apps)) {
+            $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
+            if (-not $app) { Write-ToLog "Selected user update changed or disappeared: $($selected.Id)" 'Yellow'; continue }
+            $before = $Script:InstallOK
+            Update-App $app -src $request.Source
+            if ($Script:InstallOK -gt $before) { $completed += [pscustomobject]@{Key=$app.Key;Id=$app.Id} }
+        }
+        return $completed
+    }
+    throw 'Unknown user operation.'
+}
+
 function Invoke-WauPendingUserOperation {
     if ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { return $false }
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -768,52 +833,7 @@ function Invoke-WauPendingUserOperation {
             $request = Get-Content -LiteralPath $requestPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
             if ($request.UserSid -ne $sid -or $request.RequestId -ne $directory.Name) { continue }
             $response.RequestId = $request.RequestId
-            if ($request.Operation -eq 'Scan') {
-                $response.Apps = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-                foreach ($app in $response.Apps) {
-                    $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
-                    $machineSupport = if ($userSupport -eq 'Unavailable') {
-                        Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
-                    } else { 'Unknown' }
-                    $app | Add-Member NoteProperty UserInstallerSupport $userSupport -Force
-                    $app | Add-Member NoteProperty MachineInstallerSupport $machineSupport -Force
-                }
-            }
-            elseif ($request.Operation -eq 'Plan') {
-                $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-                $planned = @()
-                foreach ($selected in @($request.Apps)) {
-                    $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
-                    if (-not $app) { continue }
-                    $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
-                    $machineSupport = if ($userSupport -eq 'Unavailable') {
-                        Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
-                    } else { 'Unknown' }
-                    $planned += [pscustomobject]@{
-                        Key=$app.Key; Id=$app.Id; AvailableVersion=$app.AvailableVersion
-                        UserInstallerSupport=$userSupport
-                        MachineInstallerSupport=$machineSupport
-                    }
-                }
-                $response.Apps = $planned
-            }
-            elseif ($request.Operation -eq 'Verify') {
-                $response.Apps = @(Get-WauUserVersionEvidence -Apps $request.Apps -Source $request.Source)
-            }
-            elseif ($request.Operation -eq 'Update') {
-                $Script:InstallOK = 0
-                $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-                $completed = @()
-                foreach ($selected in @($request.Apps)) {
-                    $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
-                    if (-not $app) { Write-ToLog "Selected user update changed or disappeared: $($selected.Id)" 'Yellow'; continue }
-                    $before = $Script:InstallOK
-                    Update-App $app -src $request.Source
-                    if ($Script:InstallOK -gt $before) { $completed += [pscustomobject]@{Key=$app.Key;Id=$app.Id} }
-                }
-                $response.Apps = $completed
-            }
-            else { throw 'Unknown user operation.' }
+            $response.Apps = @(Invoke-WauUserRequest -Request $request)
             $response.Success = $true
         }
         catch {

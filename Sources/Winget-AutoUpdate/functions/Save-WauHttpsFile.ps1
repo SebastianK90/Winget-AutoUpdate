@@ -21,7 +21,7 @@ function Save-WauHttpsFile {
     $temporary = Join-Path $directory ('.wau-' + [guid]::NewGuid().ToString('N') + '.download')
     $backup = Join-Path $directory ('.wau-' + [guid]::NewGuid().ToString('N') + '.backup')
     try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 # DevSkim: ignore DS440020,DS440001 - Windows PowerShell 5.1 (.NET Framework) does not enable TLS 1.2 by default
         for ($hop = 0; $hop -le 5; $hop++) {
             if ($current.Scheme -ne [Uri]::UriSchemeHttps) {
                 throw 'HTTPS downgrade redirect rejected.'

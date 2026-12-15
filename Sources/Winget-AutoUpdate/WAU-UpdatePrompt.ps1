@@ -183,6 +183,15 @@ if ($pendingData.Config -and $pendingData.Config.CompanyName) {
 #endregion READ PENDING UPDATES
 
 #region BUILD ROW OBJECTS
+# Grey badge and row colors for apps that are neither urgent nor blocked-red
+function Set-NeutralRowStyle ($Row) {
+    $Row.BadgeBackground = if ($isDarkMode) { '#283141' } else { '#F1F5F9' }
+    $Row.BadgeForeground = if ($isDarkMode) { '#94A3B8' } else { '#475569' }
+    $Row.BadgeBorder     = if ($isDarkMode) { '#374357' } else { '#E2E8F0' }
+    $Row.RowBackground   = 'Transparent'
+    $Row.RowBorder       = if ($isDarkMode) { '#2D2D2D' } else { '#F3F4F6' }
+}
+
 # Do not show another session's user inventory or collect consent in that session.
 if (-not $pendingData.Config.UserSid -or (Get-WauInteractiveUser) -ne $pendingData.Config.UserSid) { Exit 1 }
 $now = Get-Date
@@ -257,11 +266,7 @@ foreach ($app in @($pendingData.Apps)) {
             $days = [int][math]::Ceiling($timeSpan.TotalDays)
             $row.DaysRemainingDisplay = if ($days -eq 1) { "1 day" } else { "$days days" }
         }
-        $row.BadgeBackground      = if ($isDarkMode) { '#283141' } else { '#F1F5F9' }
-        $row.BadgeForeground      = if ($isDarkMode) { '#94A3B8' } else { '#475569' }
-        $row.BadgeBorder          = if ($isDarkMode) { '#374357' } else { '#E2E8F0' }
-        $row.RowBackground        = 'Transparent'
-        $row.RowBorder            = if ($isDarkMode) { '#2D2D2D' } else { '#F3F4F6' }
+        Set-NeutralRowStyle $row
     }
 
     $row.DaysRemainingValue = $hoursLeft
@@ -294,11 +299,7 @@ foreach ($app in @($pendingData.Apps)) {
         }
 
         $row.DaysRemainingDisplay = 'Blocked'
-        $row.BadgeBackground = if ($isDarkMode) { '#283141' } else { '#F1F5F9' }
-        $row.BadgeForeground = if ($isDarkMode) { '#94A3B8' } else { '#475569' }
-        $row.BadgeBorder = if ($isDarkMode) { '#374357' } else { '#E2E8F0' }
-        $row.RowBackground = 'Transparent'
-        $row.RowBorder = if ($isDarkMode) { '#2D2D2D' } else { '#F3F4F6' }
+        Set-NeutralRowStyle $row
         $row.IsUrgent = $false
 
         $tooltipLines = [System.Collections.Generic.List[string]]::new()
@@ -390,9 +391,11 @@ $accent = Get-WauAccentPalette -UserSid $pendingData.Config.UserSid
 $t.PrimaryBtnBg = $accent.Base
 $t.PrimaryBtnHover = $accent.Hover
 $t.PrimaryBtnPressed = $accent.Pressed
-$t.PrimaryBtnText = $accent.Text#endregion THEME COLOR TOKENS
+$t.PrimaryBtnText = $accent.Text
+#endregion THEME COLOR TOKENS
 
 #region XAML
+# jscpd:ignore-start - WPF markup: the row and header CheckBox templates differ in size and tri-state handling
 [xml]$xaml = @"
 <Window
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -904,6 +907,7 @@ $t.PrimaryBtnText = $accent.Text#endregion THEME COLOR TOKENS
     </Grid>
 </Window>
 "@
+# jscpd:ignore-end
 #endregion XAML
 
 #region WINDOW SETUP
@@ -955,7 +959,7 @@ else {
 }
 
 if ($pendingData.Config.InventoryComplete -eq $false) {
-    $instructionTxt.Text = 'Benutzerabfrage fehlgeschlagen oder Zeitlimit erreicht. Die Liste ist unvollstaendig; bitte WAU erneut starten.'
+    $instructionTxt.Text = 'The user inventory failed or timed out, so this list is incomplete. Please run WAU again.'
 }
 # Set window and header icon from WAU's notify_icon.png if available
 $iconPath = Join-Path $PSScriptRoot 'icons\notify_icon.png'
@@ -1286,7 +1290,7 @@ if ($script:Action -eq 'UpdateNow') {
                 }
                 catch {
                     Remove-Item -LiteralPath $requestPath -ErrorAction SilentlyContinue
-                    [System.Windows.MessageBox]::Show("Updateauftrag konnte nicht gestartet werden: $_", 'WAU') | Out-Null
+                    [System.Windows.MessageBox]::Show("The update could not be started: $_", 'WAU') | Out-Null
                 }
             }
         }
