@@ -262,19 +262,13 @@ if (`$regProps.PSObject.Properties.Name -contains 'RebootBy' -and `$regProps.PSO
     `$null = & shutdown /a 2>&1
     
     `$result = & shutdown /r /t 120 /c "Grace period: `$rebootDelay minutes is over (`$shutdownMessage). System will now restart in 2 minutes." 2>&1
-    if (`$LASTEXITCODE -eq 0) {
-        Write-RestartLog "System restart scheduled in 2 minutes" "Yellow"
-
-        # Remove all values under the registry key
-        `$key = Get-Item -Path `$regPath -ErrorAction SilentlyContinue
-        if (`$key) {
-            `$key.GetValueNames() | ForEach-Object { Remove-ItemProperty -Path `$regPath -Name `$_ -ErrorAction SilentlyContinue }
-            Write-RestartLog "All registry values under `$regPath have been deleted"
+    `$shutdownExitCode = `$LASTEXITCODE
+    if (`$shutdownExitCode -eq 0 -or `$shutdownExitCode -eq 1190) {
+        if (`$shutdownExitCode -eq 0) {
+            Write-RestartLog "System restart scheduled in 2 minutes" "Yellow"
         } else {
-            Write-RestartLog "Registry key `$regPath not found, nothing to delete"
+            Write-RestartLog "A system shutdown already exists: `$result" "Yellow"
         }
-    } elseif (`$LASTEXITCODE -eq 1190) {
-        Write-RestartLog "A system shutdown already exists: `$result" "Yellow"
 
         # Remove all values under the registry key
         `$key = Get-Item -Path `$regPath -ErrorAction SilentlyContinue
@@ -333,12 +327,7 @@ Write-RestartLog "Mandatory restart task completed"
                                         Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description "Mandatory SCCM Restart" -Force | Out-Null
 
                                         # Add a standard shutdown command
-                                        $result = & shutdown /r /t ([int]($rebootDelay * 60)) /c $shutdownMessage 2>&1
-                                        if ($LASTEXITCODE -eq 0) {
-                                            Write-ToLog "System restart scheduled in $rebootDelay minutes" "Yellow"
-                                        } else {
-                                            Write-ToLog "A system shutdown has already been scheduled or failed: $result" "Yellow"
-                                        }
+                                        Start-WauStandardRestart -RebootDelay $rebootDelay -Message $shutdownMessage
                                     } else {
                                         # SOFT/NON-MANDATORY REBOOT
                                         Write-ToLog "Using soft reboot (non-mandatory) for SCCM restart" "Cyan"
@@ -386,12 +375,7 @@ Write-RestartLog "Mandatory restart task completed"
                             }
                         } else {
                             # Standard shutdown when SCCM is not available (or reboot handler is not "SCCM")
-                            $result = & shutdown /r /t ([int]($rebootDelay * 60)) /c $shutdownMessage 2>&1
-                            if ($LASTEXITCODE -eq 0) {
-                                Write-ToLog "System restart scheduled in $rebootDelay minutes" "Yellow"
-                            } else {
-                                Write-ToLog "A system shutdown has already been scheduled or failed: $result" "Yellow"
-                            }
+                            Start-WauStandardRestart -RebootDelay $rebootDelay -Message $shutdownMessage
                         }
                         $exitCode = if ($ModsResult.ExitCode) { [int]$ModsResult.ExitCode } else { 3010 }  # Default to "Restart required"
                         Exit $exitCode
@@ -411,4 +395,14 @@ Write-RestartLog "Mandatory restart task completed"
         }
     }
     
+}
+
+# Schedules a plain Windows restart after RebootDelay minutes
+function Start-WauStandardRestart ($RebootDelay, $Message) {
+    $result = & shutdown /r /t ([int]($RebootDelay * 60)) /c $Message 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        Write-ToLog "System restart scheduled in $RebootDelay minutes" "Yellow"
+    } else {
+        Write-ToLog "A system shutdown has already been scheduled or failed: $result" "Yellow"
+    }
 }

@@ -17,7 +17,7 @@
 function Update-WAU {
 
     # Setup notification action and button
-    $OnClickAction = "https://github.com/Romanitho/$($GitHub_Repo)/releases"
+    $OnClickAction = "https://github.com/$($GitHub_Owner)/$($GitHub_Repo)/releases"
     $Button1Text = $NotifLocale.local.outputs.output[10].message
 
     # Send "update available" notification
@@ -39,7 +39,7 @@ function Update-WAU {
         if ([string]$WAUAvailableVersion -notmatch '^\d+(?:\.\d+){1,3}(?:-[A-Za-z0-9.-]+)?$') {
             throw 'Invalid WAU release version.'
         }
-        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/Romanitho/Winget-AutoUpdate/releases/tags/v$WAUAvailableVersion" `
+        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$($GitHub_Owner)/$($GitHub_Repo)/releases/tags/v$WAUAvailableVersion" `
             -Headers @{ 'User-Agent' = 'Winget-AutoUpdate'; Accept = 'application/vnd.github+json' } -ErrorAction Stop
         $assets = @($release.assets | Where-Object { $_.name -eq 'WAU.msi' })
         if ($release.tag_name -ne "v$WAUAvailableVersion" -or $assets.Count -ne 1 -or
@@ -47,7 +47,7 @@ function Update-WAU {
             throw 'Release does not provide an unambiguous SHA-256 digest; self-update refused.'
         }
         $expectedHash = $matches[1]
-        $downloadUri = "https://github.com/Romanitho/Winget-AutoUpdate/releases/download/v$WAUAvailableVersion/WAU.msi"
+        $downloadUri = "https://github.com/$($GitHub_Owner)/$($GitHub_Repo)/releases/download/v$WAUAvailableVersion/WAU.msi"
         $null = Save-WauHttpsFile -Uri $downloadUri -Destination $MsiFile
         if ((Get-FileHash -LiteralPath $MsiFile -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expectedHash) {
             throw 'WAU MSI SHA-256 verification failed.'

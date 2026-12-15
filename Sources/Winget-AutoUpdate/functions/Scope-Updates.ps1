@@ -6,6 +6,28 @@ function Get-WauAppKey ($App) {
     finally { $sha.Dispose() }
 }
 
+# Deadlines are stored in UTC (ISO 8601 with Z). Values written before 3.0.1 are
+# local time without a zone and are still read as local time.
+function ConvertTo-WauDeadlineValue {
+    param([Parameter(Mandatory = $true)][datetime]$Value)
+    return $Value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function ConvertFrom-WauDeadlineValue {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
+    $parsed = [datetime]::MinValue
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    if ($Value.EndsWith('Z')) {
+        $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+        if ([datetime]::TryParseExact($Value, "yyyy-MM-dd'T'HH:mm:ss'Z'", $invariant, $styles, [ref]$parsed)) { return $parsed.ToLocalTime() }
+        return $null
+    }
+    $legacy = [string[]]@('yyyy-MM-dd HH:mm:ss', 'yyyy-MM-ddTHH:mm:ss', 'yyyy-MM-dd HH:mm', 'yyyy-MM-dd')
+    if ([datetime]::TryParseExact($Value, $legacy, $invariant, [Globalization.DateTimeStyles]::None, [ref]$parsed)) { return $parsed }
+    return $null
+}
+
 function Get-WauDeadlineRegistryPath {
     param($App, [string]$DeadlineRegPath = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate\UpdateDeadlines')
     $packageId = if ($App.Id) { [string]$App.Id } else { [string]$App.PackageId }
@@ -58,8 +80,8 @@ function Remove-WauLegacyDeadlineEntry {
 function Set-WauDeadlineLeafValues {
     param([string]$Path, $App, [datetime]$FirstDetected, [datetime]$Deadline, [string]$AvailableVersion)
     New-Item -Path $Path -Force | Out-Null
-    Set-ItemProperty -LiteralPath $Path -Name FirstDetected -Value $FirstDetected.ToString('yyyy-MM-dd HH:mm:ss')
-    Set-ItemProperty -LiteralPath $Path -Name Deadline -Value $Deadline.ToString('yyyy-MM-dd HH:mm:ss')
+    Set-ItemProperty -LiteralPath $Path -Name FirstDetected -Value (ConvertTo-WauDeadlineValue $FirstDetected)
+    Set-ItemProperty -LiteralPath $Path -Name Deadline -Value (ConvertTo-WauDeadlineValue $Deadline)
     Set-ItemProperty -LiteralPath $Path -Name AvailableVersion -Value $AvailableVersion
     Set-ItemProperty -LiteralPath $Path -Name PackageId -Value ([string]$App.Id)
     Set-ItemProperty -LiteralPath $Path -Name Source -Value $(if ($App.Source) { [string]$App.Source } else { 'winget' })
@@ -95,30 +117,25 @@ function Move-WauDeadlineScopeChildren {
                 Scope=$scope; UserSid=$sid
             }
             try {
-                $first = [datetime]::MinValue
-                $due = [datetime]::MinValue
-                if (-not [datetime]::TryParse([string]$props.FirstDetected, [ref]$first) -or
-                    -not [datetime]::TryParse([string]$props.Deadline, [ref]$due)) {
+                $first = ConvertFrom-WauDeadlineValue ([string]$props.FirstDetected)
+                $due = ConvertFrom-WauDeadlineValue ([string]$props.Deadline)
+                if (-not $first -or -not $due) {
                     throw 'Invalid deadline date.'
                 }
                 $destination = Get-WauDeadlineRegistryPath -App $app -DeadlineRegPath $DeadlineRegPath
                 $existing = Get-ItemProperty -LiteralPath $destination -ErrorAction SilentlyContinue
                 if ($existing) {
-                    $existingFirst = [datetime]::MaxValue
-                    $existingDue = [datetime]::MaxValue
-                    if ([datetime]::TryParse([string]$existing.FirstDetected, [ref]$existingFirst) -and $existingFirst -lt $first) {
-                        $first = $existingFirst
-                    }
-                    if ([datetime]::TryParse([string]$existing.Deadline, [ref]$existingDue) -and $existingDue -lt $due) {
-                        $due = $existingDue
-                    }
+                    $existingFirst = ConvertFrom-WauDeadlineValue ([string]$existing.FirstDetected)
+                    $existingDue = ConvertFrom-WauDeadlineValue ([string]$existing.Deadline)
+                    if ($existingFirst -and $existingFirst -lt $first) { $first = $existingFirst }
+                    if ($existingDue -and $existingDue -lt $due) { $due = $existingDue }
                 }
                 $version = if ($props.AvailableVersion) { [string]$props.AvailableVersion } else { '' }
                 Set-WauDeadlineLeafValues -Path $destination -App $app -FirstDetected $first -Deadline $due -AvailableVersion $version
                 $check = Get-ItemProperty -LiteralPath $destination -ErrorAction Stop
                 if ($check.IdentityKey -ne (Get-WauAppKey $app) -or
-                    $check.FirstDetected -ne $first.ToString('yyyy-MM-dd HH:mm:ss') -or
-                    $check.Deadline -ne $due.ToString('yyyy-MM-dd HH:mm:ss')) {
+                    $check.FirstDetected -ne (ConvertTo-WauDeadlineValue $first) -or
+                    $check.Deadline -ne (ConvertTo-WauDeadlineValue $due)) {
                     throw 'Source-level deadline verification failed.'
                 }
                 Remove-Item -LiteralPath $leaf.PSPath -Recurse -Force -ErrorAction Stop
@@ -146,43 +163,38 @@ function Convert-WauDeadlineRegistryLayout {
         if (-not $props.FirstDetected -or -not $props.Deadline) { continue }
 
         $packageId = if ($props.PackageId) { [string]$props.PackageId } else { [string]$entry.PSChildName }
-        $matches = @($Apps | Where-Object {
+        $matchingApps = @($Apps | Where-Object {
             $_.Id -eq $packageId -and
             (-not $props.Scope -or $_.Scope -eq $props.Scope) -and
             (-not $props.UserSid -or $_.UserSid -eq $props.UserSid) -and
             (-not $props.Source -or $_.Source -eq $props.Source)
         })
-        if (-not $matches.Count) {
+        if (-not $matchingApps.Count) {
             Remove-WauLegacyDeadlineEntry -Entry $entry
             Write-ToLog "Deadline purged during registry migration (app no longer outdated): $packageId"
             continue
         }
 
-        $first = [datetime]::MinValue
-        $due = [datetime]::MinValue
-        if (-not [datetime]::TryParse([string]$props.FirstDetected, [ref]$first) -or
-            -not [datetime]::TryParse([string]$props.Deadline, [ref]$due)) {
+        $first = ConvertFrom-WauDeadlineValue ([string]$props.FirstDetected)
+        $due = ConvertFrom-WauDeadlineValue ([string]$props.Deadline)
+        if (-not $first -or -not $due) {
             Remove-WauLegacyDeadlineEntry -Entry $entry
             Write-ToLog "Deadline purged during registry migration (invalid dates): $packageId" 'Yellow'
             continue
         }
 
         $migrated = $true
-        foreach ($app in $matches) {
+        foreach ($app in $matchingApps) {
             try {
                 $destination = Get-WauDeadlineRegistryPath -App $app -DeadlineRegPath $DeadlineRegPath
                 $existing = Get-ItemProperty -LiteralPath $destination -ErrorAction SilentlyContinue
                 $mergedFirst = $first
                 $mergedDue = $due
                 if ($existing) {
-                    $existingFirst = [datetime]::MaxValue
-                    $existingDue = [datetime]::MaxValue
-                    if ([datetime]::TryParse([string]$existing.FirstDetected, [ref]$existingFirst) -and $existingFirst -lt $mergedFirst) {
-                        $mergedFirst = $existingFirst
-                    }
-                    if ([datetime]::TryParse([string]$existing.Deadline, [ref]$existingDue) -and $existingDue -lt $mergedDue) {
-                        $mergedDue = $existingDue
-                    }
+                    $existingFirst = ConvertFrom-WauDeadlineValue ([string]$existing.FirstDetected)
+                    $existingDue = ConvertFrom-WauDeadlineValue ([string]$existing.Deadline)
+                    if ($existingFirst -and $existingFirst -lt $mergedFirst) { $mergedFirst = $existingFirst }
+                    if ($existingDue -and $existingDue -lt $mergedDue) { $mergedDue = $existingDue }
                 }
                 $version = if ($props.AvailableVersion) { [string]$props.AvailableVersion } else { [string]$app.AvailableVersion }
                 Set-WauDeadlineLeafValues -Path $destination -App $app -FirstDetected $mergedFirst -Deadline $mergedDue -AvailableVersion $version
@@ -302,6 +314,18 @@ function Test-WauWingetDetails {
     return $Script:WauHasListDetails
 }
 
+# Runs a non-interactive "winget list" query. Details tells the caller whether
+# the output is in --details format (newer WinGet) or the classic table.
+function Invoke-WauWingetList {
+    param([string[]]$Arguments)
+    $details = [bool](Test-WauWingetDetails)
+    $listArguments = @('list') + $Arguments + @('--accept-source-agreements', '--disable-interactivity')
+    if ($details) { $listArguments += '--details' }
+    $result = Invoke-WauWinget -Arguments $listArguments
+    $result | Add-Member -NotePropertyName Details -NotePropertyValue $details -Force
+    return $result
+}
+
 # New WinGet releases expose untruncated identities with list --details. The
 # position of the installed version and the source [version] line are independent
 # of UI language. Prefer this over terminal-column parsing whenever available.
@@ -317,7 +341,7 @@ function ConvertFrom-WauWingetDetails {
         [pscustomobject]@{Name=$block.Groups['name'].Value;Id=$id;Version=$block.Groups['version'].Value.Trim()
             AvailableVersion=$available.Groups['version'].Value.Trim()}
     }
-    if ($clean -match '(?m)^\S[^\r\n]* \[[^\]\r\n]+\]$' -and -not $blocks.Count) { throw 'Unrecognised WinGet detailed inventory format.' }
+    if ($clean -match '(?m)^\S[^\r\n]* \[[^\]\r\n]+\]$' -and -not $blocks.Count) { throw 'Unrecognized WinGet detailed inventory format.' }
 }
 
 # WinGet renders tables in terminal cells, not UTF-16 offsets. Pad wide characters
@@ -358,7 +382,7 @@ function Get-WauInstallerSupport {
     # when no applicable installer exists; its exit code alone is not sufficient.
     if ($result.Output -match '(?im)^\s+[^\r\n:]*SHA256\s*:\s*[0-9a-f]{64}\s*$') { return 'Supported' }
     # show ends with an installer section. With no applicable installer it contains
-    # one indented warning instead of key:value fields (ShowFlow.cpp). Recognise
+    # one indented warning instead of key:value fields (ShowFlow.cpp). Recognize
     # the structure rather than an English/German translation. Store product IDs
     # contain a colon and deliberately remain Unknown here, never machine-only.
     $lines = @($result.Output -split '\r?\n')
@@ -435,7 +459,7 @@ function Get-WauAccentPalette {
     }
 }
 function Show-WauScopeMigrationPrompt {
-    param($App, [string]$DisplayName)
+    param($App, [string]$DisplayName, [int]$TimeoutMinutes = 10)
 
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase -ErrorAction Stop
     if (-not ('Wau.Native.MigrationTheme' -as [type])) {
@@ -484,12 +508,11 @@ namespace Wau.Native {
     }
 
     [xml]$xaml = @"
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Winget Auto Update" Width="590" SizeToContent="Height"
+<Window Title="Winget Auto Update" Width="590" SizeToContent="Height"
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
         Topmost="True" ShowInTaskbar="True" Background="$windowBg"
-        FontFamily="Segoe UI Variable Display, Segoe UI">
+        FontFamily="Segoe UI Variable Display, Segoe UI"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><!-- DevSkim: ignore DS137138 - XAML namespace names, never fetched -->
   <Grid Margin="22">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
@@ -553,7 +576,6 @@ namespace Wau.Native {
         $window.FindName('ApproveButton').Content = 'Install with administrator privileges'
     }
 
-    $approved = $false
     $window.FindName('ApproveButton').Add_Click({ $script:WauMigrationApproved = $true; $window.DialogResult = $true })
     $window.FindName('CancelButton').Add_Click({ $script:WauMigrationApproved = $false; $window.DialogResult = $false })
     $window.Add_SourceInitialized({
@@ -561,12 +583,67 @@ namespace Wau.Native {
         [Wau.Native.MigrationTheme]::SetDarkTitleBar($handle, $dark)
     })
     $window.Add_Loaded({ $window.Activate(); $window.Topmost = $true })
-    $script:WauMigrationApproved = $false
+    # An unattended dialog must not hold the whole WAU run until the task limit.
+    $timeout = New-Object System.Windows.Threading.DispatcherTimer
+    $timeout.Interval = [TimeSpan]::FromMinutes($TimeoutMinutes)
+    $timeout.Add_Tick({ $timeout.Stop(); $window.Close() })
+    $timeout.Start()
+    $script:WauMigrationApproved = $null
     $null = $window.ShowDialog()
+    $timeout.Stop()
     $approved = $script:WauMigrationApproved
     Remove-Variable WauMigrationApproved -Scope Script -ErrorAction SilentlyContinue
-    return [bool]$approved
+    # $true = approved, $false = skipped by the user, $null = closed or timed out (ask again later).
+    return $approved
 }
+# Remembers "Skip" per package and version in the user's hive, so a declined
+# migration is not offered again until a newer version appears.
+$Script:WauDeclinedMigrationPath = 'HKCU:\Software\Romanitho\Winget-AutoUpdate\DeclinedScopeMigrations'
+
+function Test-WauScopeMigrationDeclined {
+    param($App, [string]$Path = $Script:WauDeclinedMigrationPath)
+    $declined = (Get-ItemProperty -LiteralPath $Path -Name $App.Id -ErrorAction SilentlyContinue).($App.Id)
+    return [bool]$declined -and $declined -eq [string]$App.AvailableVersion
+}
+
+function Set-WauScopeMigrationDeclined {
+    param($App, [string]$Path = $Script:WauDeclinedMigrationPath)
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $Path -Name $App.Id -Value ([string]$App.AvailableVersion)
+}
+
+$Script:WauReminderRegPath = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate\Reminders'
+
+function Get-WauNextPromptTime {
+    param([Parameter(Mandatory = $true)][string]$UserSid, [string]$Path = $Script:WauReminderRegPath)
+    $value = (Get-ItemProperty -LiteralPath $Path -Name $UserSid -ErrorAction SilentlyContinue).$UserSid
+    $parsed = [datetime]::MinValue
+    if ($value -and [datetime]::TryParse([string]$value, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::RoundtripKind, [ref]$parsed)) { return $parsed.ToLocalTime() }
+    return $null
+}
+
+function Set-WauPromptReminder {
+    param([Parameter(Mandatory = $true)][string]$UserSid, [Parameter(Mandatory = $true)][datetime]$At,
+          [string]$Path = $Script:WauReminderRegPath)
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $Path -Name $UserSid -Value $At.ToUniversalTime().ToString('o')
+    $task = Get-ScheduledTask -TaskName 'Winget-AutoUpdate-Reminder' -TaskPath '\WAU\' -ErrorAction SilentlyContinue
+    if (-not $task) { Write-ToLog 'Reminder task is missing; the prompt returns with the next scheduled run.' 'Yellow'; return }
+    # Keep other users' pending reminders; drop the ones already in the past.
+    $triggers = @($task.Triggers | Where-Object {
+        $start = [datetime]::MinValue
+        $_.StartBoundary -and [datetime]::TryParse($_.StartBoundary, [ref]$start) -and $start -gt (Get-Date)
+    })
+    $triggers += New-ScheduledTaskTrigger -Once -At $At
+    Set-ScheduledTask -TaskPath $task.TaskPath -TaskName $task.TaskName -Trigger $triggers | Out-Null
+}
+
+function Clear-WauPromptReminder {
+    param([Parameter(Mandatory = $true)][string]$UserSid, [string]$Path = $Script:WauReminderRegPath)
+    Remove-ItemProperty -LiteralPath $Path -Name $UserSid -ErrorAction SilentlyContinue
+}
+
 function Select-WauApprovedUpdates {
     param([array]$Apps, [scriptblock]$ConfirmMigration)
     foreach ($item in $Apps) {
@@ -617,7 +694,7 @@ namespace Wau.Native {
         $active = @()
         for ($index = 0; $index -lt $count; $index++) {
             $pointer = [IntPtr]::Add($buffer, $index * $size)
-            $entry = [Runtime.InteropServices.Marshal]::PtrToStructure($pointer, [type][Wau.Native.WtsSessionInfo])
+            $entry = [Runtime.InteropServices.Marshal]::PtrToStructure($pointer, [type][Wau.Native.WtsSessionInfo]) # DevSkim: ignore DS104456 - reads the WTS_SESSION_INFO array returned by WTSEnumerateSessions
             if ($entry.State -eq [Wau.Native.WtsConnectState]::Active -and $entry.SessionId -gt 0) {
                 $active += [int]$entry.SessionId
             }
@@ -707,6 +784,11 @@ function Invoke-WauUserOperation {
     if ($UserSid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$' -and $UserSid -notmatch '^S-1-12-1-\d+-\d+-\d+-\d+$') { throw 'Invalid target user SID.' }
     $requestId = [guid]::NewGuid().ToString('N')
     $root = Join-Path $Script:WorkingDir 'config\scope-requests'
+    # Requests left behind by a killed run would otherwise be answered before the
+    # current one. No request can outlive the 3 h task limit.
+    Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTimeUtc -lt [datetime]::UtcNow.AddHours(-4) } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     $directory = Join-Path $root $requestId
     New-Item -ItemType Directory -Path $directory -Force -ErrorAction Stop | Out-Null
     try {
@@ -723,6 +805,7 @@ function Invoke-WauUserOperation {
         Set-Acl -LiteralPath $responseDir.FullName -AclObject $responseAcl -ErrorAction Stop
         Write-WauAtomicJson (Join-Path $directory 'request.json') ([pscustomobject]@{
             RequestId=$requestId; UserSid=$UserSid; Operation=$Operation; Source=$Script:WingetSourceCustom; Apps=@($Apps)
+            ExpiresUtc=[datetime]::UtcNow.AddSeconds($TimeoutSeconds).ToString('o')
         })
         # Reuse WAU's fixed interactive task. Per-run tasks left orphaned entries
         # behind when a worker or WinGet call stalled.
@@ -755,6 +838,67 @@ function Invoke-WauUserOperation {
     }
 }
 
+# Runs one scope request (Scan/Plan/Verify/Update) in the requesting user's
+# context and returns its apps; shared by WAU-UserWorker.ps1 and the pending
+# operation handler below.
+function Invoke-WauUserRequest {
+    param([Parameter(Mandatory = $true)]$Request)
+    if ($request.Operation -eq 'Scan') {
+        $apps = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
+        foreach ($app in $apps) {
+            $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
+            $machineSupport = if ($userSupport -eq 'Unavailable') {
+                Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
+            } else { 'Unknown' }
+            $app | Add-Member NoteProperty UserInstallerSupport $userSupport -Force
+            $app | Add-Member NoteProperty MachineInstallerSupport $machineSupport -Force
+        }
+        return $apps
+    }
+    elseif ($request.Operation -eq 'Plan') {
+        $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
+        $planned = @()
+        foreach ($selected in @($request.Apps)) {
+            $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
+            if (-not $app) { continue }
+            $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
+            $machineSupport = if ($userSupport -eq 'Unavailable') {
+                Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
+            } else { 'Unknown' }
+            $planned += [pscustomobject]@{
+                Key=$app.Key; Id=$app.Id; AvailableVersion=$app.AvailableVersion
+                UserInstallerSupport=$userSupport
+                MachineInstallerSupport=$machineSupport
+            }
+        }
+        return $planned
+    }
+    elseif ($request.Operation -eq 'Verify') {
+        return @(Get-WauUserVersionEvidence -Apps $request.Apps -Source $request.Source)
+    }
+    elseif ($request.Operation -eq 'Update') {
+        $Script:InstallOK = 0
+        $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
+        $completed = @()
+        foreach ($selected in @($request.Apps)) {
+            $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
+            if (-not $app) { Write-ToLog "Selected user update changed or disappeared: $($selected.Id)" 'Yellow'; continue }
+            $before = $Script:InstallOK
+            Update-App $app -src $request.Source
+            if ($Script:InstallOK -gt $before) { $completed += [pscustomobject]@{Key=$app.Key;Id=$app.Id} }
+        }
+        return $completed
+    }
+    throw 'Unknown user operation.'
+}
+
+function Test-WauUserRequestCurrent {
+    param($Request)
+    $expires = [datetime]::MinValue
+    return [datetime]::TryParse([string]$Request.ExpiresUtc, [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind, [ref]$expires) -and $expires.ToUniversalTime() -gt [datetime]::UtcNow
+}
+
 function Invoke-WauPendingUserOperation {
     if ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { return $false }
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -767,53 +911,11 @@ function Invoke-WauPendingUserOperation {
         try {
             $request = Get-Content -LiteralPath $requestPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
             if ($request.UserSid -ne $sid -or $request.RequestId -ne $directory.Name) { continue }
+            # SYSTEM has stopped waiting for an expired request; answering it would
+            # delay the current one. Requests without ExpiresUtc predate this check.
+            if (-not (Test-WauUserRequestCurrent -Request $request)) { continue }
             $response.RequestId = $request.RequestId
-            if ($request.Operation -eq 'Scan') {
-                $response.Apps = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-                foreach ($app in $response.Apps) {
-                    $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
-                    $machineSupport = if ($userSupport -eq 'Unavailable') {
-                        Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
-                    } else { 'Unknown' }
-                    $app | Add-Member NoteProperty UserInstallerSupport $userSupport -Force
-                    $app | Add-Member NoteProperty MachineInstallerSupport $machineSupport -Force
-                }
-            }
-            elseif ($request.Operation -eq 'Plan') {
-                $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-                $planned = @()
-                foreach ($selected in @($request.Apps)) {
-                    $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
-                    if (-not $app) { continue }
-                    $userSupport = Get-WauInstallerSupport -App $app -Scope user -Source $request.Source
-                    $machineSupport = if ($userSupport -eq 'Unavailable') {
-                        Get-WauInstallerSupport -App $app -Scope machine -Source $request.Source
-                    } else { 'Unknown' }
-                    $planned += [pscustomobject]@{
-                        Key=$app.Key; Id=$app.Id; AvailableVersion=$app.AvailableVersion
-                        UserInstallerSupport=$userSupport
-                        MachineInstallerSupport=$machineSupport
-                    }
-                }
-                $response.Apps = $planned
-            }
-            elseif ($request.Operation -eq 'Verify') {
-                $response.Apps = @(Get-WauUserVersionEvidence -Apps $request.Apps -Source $request.Source)
-            }
-            elseif ($request.Operation -eq 'Update') {
-                $Script:InstallOK = 0
-                $fresh = @(Get-WingetOutdatedApps -src $request.Source -Scope user)
-                $completed = @()
-                foreach ($selected in @($request.Apps)) {
-                    $app = $fresh | Where-Object { $_.Key -eq $selected.Key -and $_.AvailableVersion -eq $selected.AvailableVersion } | Select-Object -First 1
-                    if (-not $app) { Write-ToLog "Selected user update changed or disappeared: $($selected.Id)" 'Yellow'; continue }
-                    $before = $Script:InstallOK
-                    Update-App $app -src $request.Source
-                    if ($Script:InstallOK -gt $before) { $completed += [pscustomobject]@{Key=$app.Key;Id=$app.Id} }
-                }
-                $response.Apps = $completed
-            }
-            else { throw 'Unknown user operation.' }
+            $response.Apps = @(Invoke-WauUserRequest -Request $request)
             $response.Success = $true
         }
         catch {

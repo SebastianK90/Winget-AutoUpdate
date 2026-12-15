@@ -62,9 +62,10 @@ Function Update-App ($app, $src = "winget") {
     $ModsPreInstall, $ModsOverride, $ModsCustom, $ModsArguments, $ModsUpgrade, $ModsInstall, $ModsInstalled, $ModsNotInstalled = Test-Mods $app.Id
 
     # Custom installer switches can override ALLUSERS/scope behind WinGet's back.
-    # Do not run those in this scope-preserving pipeline.
-    if ($ModsOverride -or $ModsCustom -or $ModsPreInstall -or $ModsUpgrade -or $ModsInstall -or $ModsInstalled -or $ModsNotInstalled) {
-        Write-ToLog "Update skipped: installer mods require manual scope review ($($app.Id))." 'Yellow'; return
+    # Only those are refused here; script hooks (preinstall, upgrade, installed,
+    # notinstalled) run around the scoped WinGet call exactly as before.
+    if ($ModsOverride -or $ModsCustom) {
+        Write-ToLog "Update skipped: override/custom installer switches require manual scope review ($($app.Id))." 'Yellow'; return
     }
     if ($ModsArguments) {
         $arguments = @(ConvertTo-WingetArgumentArray $ModsArguments)
@@ -95,6 +96,15 @@ Function Update-App ($app, $src = "winget") {
 
     Write-ToLog "##########   WINGET UPGRADE: $($app.Id)   ##########" "Gray"
 
+    # Pre-install mod
+    if ($ModsPreInstall) {
+        Write-ToLog "Running pre-install mod for $($app.Id)..." "DarkYellow"
+        if ((& $ModsPreInstall) -eq $false) {
+            Write-ToLog "Pre-install requested skip" "Yellow"
+            return
+        }
+    }
+
     # Only explicit migration consent permits an install instead of an upgrade.
     $command = if ($migration) { 'install' } else { 'upgrade' }
     $cmd = Get-WingetParams $command $ModsArguments
@@ -103,9 +113,26 @@ Function Update-App ($app, $src = "winget") {
     & $Winget @wingetArgs | Where-Object { $_ -notlike "   *" } | Tee-Object -file $LogFile -Append
     $updateExitCode = $LASTEXITCODE
 
-    $ConfirmInstall = $updateExitCode -eq 0 -and (Confirm-Installation $app.Id $app.AvailableVersion $src -Scope $targetScope)
+    # Upgrade mod (also used for *-install.ps1, see Test-Mods)
+    if ($ModsUpgrade) {
+        Write-ToLog "Running upgrade mod..." "DarkYellow"
+        & $ModsUpgrade
+    }
+
+    # An upgrade mod may finish the update itself, so then trust the scoped version check.
+    $ConfirmInstall = ($updateExitCode -eq 0 -or $ModsUpgrade) -and (Confirm-Installation $app.Id $app.AvailableVersion $src -Scope $targetScope)
 
     # A failed upgrade stays failed. Never retry as an unscoped/forced install.
+
+    # Post-install mods
+    if ($ConfirmInstall -and $ModsInstalled) {
+        Write-ToLog "Running post-install mod..." "DarkYellow"
+        & $ModsInstalled
+    }
+    elseif (-not $ConfirmInstall -and $ModsNotInstalled) {
+        Write-ToLog "Running failure mod..." "DarkYellow"
+        & $ModsNotInstalled
+    }
 
     Write-ToLog "##########   FINISHED: $($app.Id)   ##########" "Gray"
 

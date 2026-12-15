@@ -97,7 +97,7 @@ $processingError = $null
 $completedKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 try {
     $request = Get-Content -LiteralPath $claimedPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ([datetime]::UtcNow - [datetime]::Parse($request.CreatedUtc).ToUniversalTime() -gt [timespan]::FromHours(2)) { throw 'Update selection expired. Please scan again.' }
+    if ([datetime]::UtcNow - [datetime]::Parse($request.CreatedUtc).ToUniversalTime() -gt [TimeSpan]::FromHours(2)) { throw 'Update selection expired. Please scan again.' }
     $source = $Script:WingetSourceCustom
     $freshMachine = @(Get-WingetOutdatedApps -src $source -Scope machine)
     $freshUser = @()
@@ -160,7 +160,7 @@ try {
             else { $allowed += $selected }
         }
         if ($allowed.Count -gt 0) {
-            $completed = @(Invoke-WauUserOperation -Operation Update -UserSid $request.UserSid -Apps $allowed -TimeoutSeconds 10800)
+            $completed = @(Invoke-WauUserOperation -Operation Update -UserSid $request.UserSid -Apps $allowed -TimeoutSeconds 5400)  # well below the 3 h task limit, so failures are still handled
             $completed = @(Confirm-WauUserUpdateResults -Apps $allowed -Completed $completed -UserSid $request.UserSid)
             foreach ($entry in $completed) {
                 # A user response can only acknowledge one of its approved user updates.

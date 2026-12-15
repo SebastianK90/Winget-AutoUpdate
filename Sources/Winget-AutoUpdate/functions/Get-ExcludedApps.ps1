@@ -4,14 +4,23 @@
 
 .DESCRIPTION
     Returns application IDs to exclude from automatic updates.
-    Supports multi-tier "Mix & Match": combines exclusions from GPO,
-    machine-level files (Program Files & ProgramData), and user profiles.
-    Falls back to default_excluded_apps.txt only if no custom exclusions are defined.
+    Supports multi-tier "Mix & Match":
+      - Machine tiers (all apps): GPO and the admin file in the WAU folder.
+      - User tiers (user-scoped apps only): the shared ProgramData file, which
+        standard users can write, and the profile file(s) of the user who owns
+        the app (resolved from App.UserSid). A user's list never affects
+        machine-scoped apps or apps of other users.
+    Falls back to default_excluded_apps.txt only if no custom exclusions apply.
+
+.PARAMETER App
+    Optional app object (Scope, UserSid). Without it, or for machine-scoped
+    apps, only the machine tiers apply.
 
 .OUTPUTS
     Array of application IDs to exclude.
 #>
 function Get-ExcludedApps {
+    param($App)
 
     $AppIDs = New-Object System.Collections.Generic.List[string]
     $hasCustomExclusions = $false
@@ -19,12 +28,15 @@ function Get-ExcludedApps {
     # Helper scriptblock to read and clean text files (ignores empty lines and '#' comments)
     $GetValidFileEntries = {
         param([string]$FilePath)
-        if (Test-Path $FilePath) {
-            Get-Content -Path $FilePath -ErrorAction SilentlyContinue |
+        if (Test-Path -LiteralPath $FilePath) {
+            Get-Content -LiteralPath $FilePath -ErrorAction SilentlyContinue |
                 ForEach-Object { $_.Trim() } |
                 Where-Object { $_ -and -not $_.StartsWith("#") }
         }
     }
+
+    # File tiers to read, in order: path + log label
+    $files = New-Object System.Collections.Generic.List[object]
 
     # 1. GPO Policy (Machine-level via Group Policy / Intune)
     $GPOPath = "HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate\BlackList"
@@ -47,76 +59,49 @@ function Get-ExcludedApps {
     }
 
     # 2. Machine Admin File (Program Files / WorkingDir)
-    $LocalFile = [System.IO.Path]::Combine($WorkingDir, 'excluded_apps.txt')
-    if (Test-Path $LocalFile) {
-        $localEntries = & $GetValidFileEntries $LocalFile
-        if ($localEntries) {
-            Write-ToLog "-> Successfully loaded machine admin excluded apps list: $LocalFile"
-            foreach ($entry in $localEntries) {
+    $files.Add(@([System.IO.Path]::Combine($WorkingDir, 'excluded_apps.txt'), 'machine admin'))
+
+    # 3./4. User tiers: only for user-scoped apps, and only that user's own profile.
+    if ($App -and $App.Scope -eq 'user') {
+        # 3. Machine Shared User File (ProgramData - writable by standard users)
+        if ($env:ProgramData) {
+            $files.Add(@([System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'excluded_apps.txt'), 'shared user'))
+        }
+
+        # 4. Profile of the app's owner (%LocalAppData%\Winget-AutoUpdate\excluded_apps.txt or %USERPROFILE%\excluded_apps.txt)
+        $profileDir = $null
+        $localAppData = $null
+        if (-not $Script:IsSystem) {
+            $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            if ($App.UserSid -and $App.UserSid -ne $currentSid) {
+                Write-ToLog "Profile exclusions skipped: $($App.Id) belongs to another user" 'Yellow'
+            }
+            else {
+                $profileDir = $env:USERPROFILE
+                $localAppData = $env:LocalAppData
+            }
+        }
+        elseif ($App.UserSid -match '^S-1-(?:5-21|12-1)-\d+-\d+-\d+-\d+$') {
+            $profileKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($App.UserSid)"
+            $profileDir = (Get-ItemProperty -LiteralPath $profileKey -Name ProfileImagePath -ErrorAction SilentlyContinue).ProfileImagePath
+            if ($profileDir) { $localAppData = [System.IO.Path]::Combine($profileDir, 'AppData', 'Local') }
+        }
+        if ($localAppData) { $files.Add(@([System.IO.Path]::Combine($localAppData, 'Winget-AutoUpdate', 'excluded_apps.txt'), 'user profile')) }
+        if ($profileDir) { $files.Add(@([System.IO.Path]::Combine($profileDir, 'excluded_apps.txt'), 'user profile')) }
+    }
+
+    foreach ($file in $files) {
+        $entries = & $GetValidFileEntries $file[0]
+        if ($entries) {
+            Write-ToLog "-> Successfully loaded $($file[1]) excluded apps list: $($file[0])"
+            foreach ($entry in $entries) {
                 $AppIDs.Add($entry)
                 $hasCustomExclusions = $true
             }
         }
     }
 
-    # 3. Machine Shared User File (ProgramData - accessible to standard non-admin users)
-    if ($env:ProgramData) {
-        $ProgramDataFile = [System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'excluded_apps.txt')
-        if (Test-Path $ProgramDataFile) {
-            $progDataEntries = & $GetValidFileEntries $ProgramDataFile
-            if ($progDataEntries) {
-                Write-ToLog "-> Successfully loaded shared user excluded apps list: $ProgramDataFile"
-                foreach ($entry in $progDataEntries) {
-                    $AppIDs.Add($entry)
-                    $hasCustomExclusions = $true
-                }
-            }
-        }
-    }
-
-    # 4. User Profile File (%LocalAppData%\Winget-AutoUpdate\excluded_apps.txt or %USERPROFILE%\excluded_apps.txt)
-    # Check current user profile or all active user profiles if running in SYSTEM context
-    if (-not $Script:IsSystem) {
-        $userPaths = @()
-        if ($env:LocalAppData) {
-            $userPaths += [System.IO.Path]::Combine($env:LocalAppData, 'Winget-AutoUpdate', 'excluded_apps.txt')
-        }
-        if ($env:USERPROFILE) {
-            $userPaths += [System.IO.Path]::Combine($env:USERPROFILE, 'excluded_apps.txt')
-        }
-        foreach ($uPath in $userPaths) {
-            if (Test-Path $uPath) {
-                $userEntries = & $GetValidFileEntries $uPath
-                if ($userEntries) {
-                    Write-ToLog "-> Successfully loaded user profile excluded apps list: $uPath"
-                    foreach ($entry in $userEntries) {
-                        $AppIDs.Add($entry)
-                        $hasCustomExclusions = $true
-                    }
-                }
-            }
-        }
-    }
-    else {
-        # Running as SYSTEM: scan user profile directories
-        $userDrive = if ($env:SystemDrive) { $env:SystemDrive } else { "C:" }
-        $userExclusionFiles = @(
-            Get-ChildItem -Path "$userDrive\Users\*\AppData\Local\Winget-AutoUpdate\excluded_apps.txt" -ErrorAction SilentlyContinue
-            Get-ChildItem -Path "$userDrive\Users\*\excluded_apps.txt" -ErrorAction SilentlyContinue
-        )
-        foreach ($uf in $userExclusionFiles) {
-            $userEntries = & $GetValidFileEntries $uf.FullName
-            if ($userEntries) {
-                Write-ToLog "-> Successfully loaded user profile excluded apps list: $($uf.FullName)"
-                foreach ($entry in $userEntries) {
-                    $AppIDs.Add($entry)
-                    $hasCustomExclusions = $true
-                }
-            }
-        }
-    }
-
-    # 5. Default fallback if no custom exclusions were defined across any tier
+    # 5. Default fallback if no custom exclusions apply to this app
     $DefaultFile = [System.IO.Path]::Combine($WorkingDir, 'config', 'default_excluded_apps.txt')
     if (-not $hasCustomExclusions -and (Test-Path $DefaultFile)) {
         Write-ToLog "-> No custom exclusions found. Loading default excluded apps list: $DefaultFile"

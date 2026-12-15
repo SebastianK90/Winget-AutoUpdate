@@ -6,7 +6,7 @@ function Get-WauBlockReason {
             if (-not @($included | Where-Object { $App.Id -like $_ }).Count) { return 'Not in allowlist' }
         }
         else {
-            $excluded = @(Get-ExcludedApps)
+            $excluded = @(Get-ExcludedApps -App $App)
             if (@($excluded | Where-Object { $App.Id -like $_ }).Count) { return 'Excluded by policy/list' }
         }
     }
@@ -44,6 +44,7 @@ function Invoke-WauDeadlineCycle {
     }
     # Retain scope/SID identity even when a package exists twice.
     $apps = @($apps | Sort-Object Key -Unique)
+    Write-ToLog "Deadline cycle: $($apps.Count) update(s) available" 'Gray'
     Convert-WauDeadlineRegistryLayout -Apps $apps
     foreach ($app in $apps) {
         $app | Add-Member NoteProperty BlockReason (Get-WauBlockReason $app) -Force
@@ -59,7 +60,14 @@ function Invoke-WauDeadlineCycle {
             if (-not $app.IsDeferred) { $app.BlockReason = 'No compatible installer for existing scope' }
             $app.CanUpdate = $false
         }
-        Set-UpdateDeadline -App $app -DeadlineHours $DeadlineHours
+        # While deferred by policy, the deadline clock starts only when the deferral ends.
+        $deferEnd = $null
+        $parsedEnd = [datetime]::MinValue
+        if ($app.IsDeferred -and $app.DeferUntil -and
+            [datetime]::TryParseExact([string]$app.DeferUntil, 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsedEnd)) {
+            $deferEnd = $parsedEnd
+        }
+        Set-UpdateDeadline -App $app -DeadlineHours $DeadlineHours -StartAfter $deferEnd
     }
     # Do not purge another user's deadlines or treat a failed scan as an empty scan.
     $deadlines = @(Get-UpdateDeadlines)
@@ -103,7 +111,7 @@ function Invoke-WauDeadlineCycle {
         try {
             Write-ToLog "Installing $($expiredUserApps.Count) overdue user-scoped update(s) for $userSid"
             $completed = @(Invoke-WauUserOperation -Operation Update -UserSid $userSid `
-                -Apps $expiredUserApps -TimeoutSeconds 10800)
+                -Apps $expiredUserApps -TimeoutSeconds 5400)  # well below the 3 h task limit, so failures are still handled
             $completed = @(Confirm-WauUserUpdateResults -Apps $expiredUserApps -Completed $completed -UserSid $userSid)
             foreach ($app in $expiredUserApps) {
                 # The worker response is user-writable. Accept completion only when
@@ -132,10 +140,10 @@ function Invoke-WauDeadlineCycle {
         Write-ToLog 'All pending updates are deferred; skipping the update prompt.' 'Gray'
         return
     }
-    $reg = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate'
-    $next = (Get-ItemProperty $reg -Name NextPromptTime -ErrorAction SilentlyContinue).NextPromptTime
-    $date = [datetime]::MinValue
-    if ($next -and [datetime]::TryParse($next, [ref]$date) -and $date -gt (Get-Date)) { return }
+    # Device-wide value from earlier versions; reminders are now per user.
+    Remove-ItemProperty 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate' -Name NextPromptTime -ErrorAction SilentlyContinue
+    $next = Get-WauNextPromptTime -UserSid $userSid
+    if ($next -and $next -gt (Get-Date)) { Write-ToLog "Update prompt snoozed until $next" 'Gray'; return }
     Start-UpdatePromptTask -PendingApps $promptApps -ReminderIntervalHours $ReminderIntervalHours `
         -CompanyName $Script:WAUConfig.WAU_CompanyName -UserSid $userSid -InventoryComplete $inventoryComplete
 }

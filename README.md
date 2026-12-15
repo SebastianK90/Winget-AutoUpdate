@@ -31,7 +31,7 @@ You can also download the latest release of the add-on [WAU Settings GUI (for Wi
 
 ## Configurations
 ### Keep some apps out of Winget-AutoUpdate
-WAU supports two mutually exclusive list modes. Blocklist (default - excluded_apps.txt) and Allowlist (included_apps.txt). 
+WAU supports two mutually exclusive list modes. Blocklist (default - excluded_apps.txt) and Allowlist (included_apps.txt).
 - Each list should be one winget package ID per line (not the app name or display string - use the ID from `winget list` or `winget search`).
 - Each list can contain wildcards (*). For instance `Mozilla.Firefox*` will match all Firefox variants.
 
@@ -40,7 +40,9 @@ You can exclude apps from the update job (for instance, apps you want to keep at
 WAU supports **Mix & Match** exclusions: if multiple sources are present, they are automatically merged and deduplicated:
 - **Group Policy (GPO)**: Defined by administrators under `HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate\BlackList`.
 - **Machine Admin File**: Place `excluded_apps.txt` in the WAU install folder (e.g. `C:\Program Files\Winget-AutoUpdate\excluded_apps.txt`).
-- **User Profile File (Non-Admin)**: Standard users can manage their own exclusions in their personal user profile at `%LocalAppData%\Winget-AutoUpdate\excluded_apps.txt` (or `%UserProfile%\excluded_apps.txt`). This requires no administrator privileges or permission changes.
+- **Shared User File (Non-Admin)**: `%ProgramData%\Winget-AutoUpdate\excluded_apps.txt`. Applies to user-scoped apps of all users only, never to machine-scoped apps.
+- **User Profile File (Non-Admin)**: Standard users can manage their own exclusions in their personal user profile at `%LocalAppData%\Winget-AutoUpdate\excluded_apps.txt` (or `%UserProfile%\excluded_apps.txt`).
+  This requires no administrator privileges. These entries apply only to that user's own user-scoped apps, also when the SYSTEM task updates them; they never affect machine-scoped apps or other users.
 - **Default Fallback**: If no custom exclusions exist across GPO, machine, or user files, WAU automatically falls back to `config\default_excluded_apps.txt`.
 - Empty lines and lines starting with `#` are treated as comments and ignored.
 - It is not recommended to edit `config\default_excluded_apps.txt` directly as it may be overwritten on WAU app updates.
@@ -91,7 +93,7 @@ We might want to stop WAU on metered connection (to save cellular data on connec
 To force WAU to run on metered connections anyway, run new installation with `-RunOnMetered` parameter.
 
 ### System & user context
-WAU runs with system and user contexts. This way, even apps installed on User's scope are updated. Shorcuts for manually run can also be installed.
+WAU runs with system and user contexts. This way, even apps installed on User's scope are updated. Shortcuts for manually run can also be installed.
 
 ### Security hardening
 
@@ -160,7 +162,7 @@ Validated on **IIS/Apache**.
 For **AzureBlob**: This requires the parameter **-AzureBlobURL** to be set with an appropriate Azure Blob Storage URL including the SAS token. See **-AzureBlobURL** for more information.
 
 ### AZUREBLOBURL
-Used in conjunction with the **-ModsPath** parameter to provide the Azure Storage Blob URL with SAS token. The SAS token must, at a minimum, have 'Read' and 'List' permissions. It is recommended to set the permisions at the container level and rotate the SAS token on a regular basis. Ensure the container reflects the same structure as found under the initial `mods` folder.
+Used in conjunction with the **-ModsPath** parameter to provide the Azure Storage Blob URL with SAS token. The SAS token must, at a minimum, have 'Read' and 'List' permissions. It is recommended to set the permissions at the container level and rotate the SAS token on a regular basis. Ensure the container reflects the same structure as found under the initial `mods` folder.
 
 ### USERCONTEXT
 
@@ -201,7 +203,7 @@ A scheduled task random delay adds a random amount of wait time (up to the speci
 This helps prevent many devices from running the task at the exact same time. This is not applicable to "on logon" triggers.
 
 ### DONOTRUNONMETERED
-Default value 1. Set `DONOTRUNONMETERED=0` to force WAU to run on metered connections. May add cellular data costs on shared connexion from smartphone for example.
+Default value 1. Set `DONOTRUNONMETERED=0` to force WAU to run on metered connections. May add cellular data costs on shared connection from smartphone for example.
 
 ### MAXLOGFILES
 Specify number of allowed log files.<br>
@@ -243,7 +245,8 @@ query before deadlines or request files are removed. The owning user is still
 trusted; this is not a tamper-proof attestation of a user-controlled installation.
 
 ### SHAREDCACHEPATH
-Specify a central network share folder (e.g. `\\server\share\wau\cache`) to enable decentralized peer-to-peer caching for package deferrals across corporate networks. The first client resolving an update release date saves it to the share; all other clients read from the share without querying GitHub, preventing API rate limit issues. If unreachable (e.g. laptop off VPN), clients automatically fall back to their local cache.
+Specify a central network share folder (e.g. `\\server\share\wau\cache`) to enable decentralized peer-to-peer caching for package deferrals across corporate networks. The first client resolving an update release date saves it to the share;
+all other clients read from the share without querying GitHub, preventing API rate limit issues. If unreachable (e.g. laptop off VPN), clients automatically fall back to their local cache.
 
 ### UPDATEDEADLINEHOURS
 Default value 0 (disabled). Specify the number of hours from first detection until pending updates are forced silently in the background.<br>
@@ -283,7 +286,7 @@ Instead of including the override parameters in the install string you can use a
 
 As a custom detection script you can download/edit [winget-detect.ps1](Sources/Tools/Detection/winget-detect.ps1) (change app to detect [**Application ID**]) in **Intune**/**SCCM**
 
-A nice feature is if you're already using the deprecated standalone script **winget-install.ps1** from the [old repo](https://github.com/Romanitho/Winget-Install) and have placed it somwhere locally on all clients you can make a **SymLink** in its place and keep using the old path (avoiding a lot of work) in your deployed applications (**Winget-Install.ps1** takes care of the SymLink logic).
+A nice feature is if you're already using the deprecated standalone script **winget-install.ps1** from the [old repo](https://github.com/Romanitho/Winget-Install) and have placed it somewhere locally on all clients you can make a **SymLink** in its place and keep using the old path (avoiding a lot of work) in your deployed applications (**Winget-Install.ps1** takes care of the SymLink logic).
 
 ## GPO / Intune Management
 Read more in the [Policies section](https://github.com/Romanitho/Winget-AutoUpdate/tree/main/Sources/Policies).
@@ -316,7 +319,8 @@ The **-install** mod will be used for upgrades too if **-upgrade** doesn't exist
 `AppID-install.ps1` is recommended because it's used in **both** scenarios.
 
 > Example:<br>
-If you want to run a script that removes the shortcut from **%PUBLIC%\Desktop** (we don't want to fill the desktop with shortcuts our users can't delete) just after installing **Acrobat Reader DC** (32-bit), prepare a powershell script that removes the Public Desktop shortcut **Acrobat Reader DC.lnk** and name your script like this: `Adobe.Acrobat.Reader.32-bit-installed.ps1` and put it in the **mods** folder.
+If you want to run a script that removes the shortcut from **%PUBLIC%\Desktop** (we don't want to fill the desktop with shortcuts our users can't delete) just after installing **Acrobat Reader DC** (32-bit), prepare a powershell script
+that removes the Public Desktop shortcut **Acrobat Reader DC.lnk** and name your script like this: `Adobe.Acrobat.Reader.32-bit-installed.ps1` and put it in the **mods** folder.
 
 You can find more information in [README Mods for WAU](Sources/Winget-AutoUpdate/mods/README.md), as it's a related feature.
 
@@ -352,8 +356,12 @@ Use **AppID**`-arguments.txt` to pass **winget parameters** (not installer argum
 *This prevents Firefox from reverting to English after WAU upgrades.*<br>
 *Better solution: Use `Mozilla.Firefox.pl` in included_apps.txt instead of `Mozilla.Firefox`.*
 
+<!-- separate example quotes -->
+
 > Example for dependency issues ([#1075](https://github.com/Romanitho/Winget-AutoUpdate/issues/1075)):<br>
 **Cloudflare.Warp-arguments.txt** with the content `--skip-dependencies`
+
+<!-- separate example quotes -->
 
 > Example with multiple parameters:<br>
 **Microsoft.VisualStudio.2022.Community-arguments.txt** with the content `--locale en-US --architecture x64`

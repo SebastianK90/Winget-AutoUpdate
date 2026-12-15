@@ -118,6 +118,7 @@ Function Get-InstalledSoftware() {
                 else {
                     # Improved detection logic
                     if ((Test-Path $ExeString -ErrorAction SilentlyContinue)) {
+                        $UseNativeUninstallString = $false
                         try {
                             # Read the whole file to find installer signatures
                             $fileContent = Get-Content -Path $ExeString -Raw -ErrorAction Stop
@@ -146,16 +147,16 @@ Function Get-InstalledSoftware() {
                             }
                             else {
                                 Write-Host "$(if($true -eq $x64) {'x64'} else {'x86'}) Uninstaller unknown, trying the UninstallString from registry..."
-                                $NativeUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $UninstallString
-                                $Command = $NativeUninstallString.matches.groups[1].value
-                                $Parameter = $NativeUninstallString.matches.groups[2].value
-                                Start-Process $Command -ArgumentList $Parameter -Wait
+                                $UseNativeUninstallString = $true
                             }
                         }
                         catch {
                             Write-Warning "Could not read installer file: $_"
                             # Fallback to standard method
                             Write-Host "Failed to inspect installer, trying UninstallString directly..."
+                            $UseNativeUninstallString = $true
+                        }
+                        if ($UseNativeUninstallString) {
                             $NativeUninstallString = Select-String "(\x22.*\x22) +(.*)" -inputobject $UninstallString
                             $Command = $NativeUninstallString.matches.groups[1].value
                             $Parameter = $NativeUninstallString.matches.groups[2].value

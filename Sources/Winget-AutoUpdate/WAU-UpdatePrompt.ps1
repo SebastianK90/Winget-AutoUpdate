@@ -18,7 +18,7 @@
     User actions:
         "Update Now"            -- fires Winget-AutoUpdate-UpdateNow task for all apps
         "Update Selected (N)"   -- rewrites JSON with selected apps only, fires task, reminds for the rest
-        "Remind Me in X Hours"  -- writes NextPromptTime to HKLM, then exits
+        "Remind Me in X Hours"  -- stores a per-user reminder and schedules the Reminder task, then exits
 
     The X button is blocked to prevent users from thinking they are circumventing
     the system. A hidden auto-dismiss timer closes the dialog shortly before the
@@ -183,6 +183,15 @@ if ($pendingData.Config -and $pendingData.Config.CompanyName) {
 #endregion READ PENDING UPDATES
 
 #region BUILD ROW OBJECTS
+# Grey badge and row colors for apps that are neither urgent nor blocked-red
+function Set-NeutralRowStyle ($Row) {
+    $Row.BadgeBackground = if ($isDarkMode) { '#283141' } else { '#F1F5F9' }
+    $Row.BadgeForeground = if ($isDarkMode) { '#94A3B8' } else { '#475569' }
+    $Row.BadgeBorder     = if ($isDarkMode) { '#374357' } else { '#E2E8F0' }
+    $Row.RowBackground   = 'Transparent'
+    $Row.RowBorder       = if ($isDarkMode) { '#2D2D2D' } else { '#F3F4F6' }
+}
+
 # Do not show another session's user inventory or collect consent in that session.
 if (-not $pendingData.Config.UserSid -or (Get-WauInteractiveUser) -ne $pendingData.Config.UserSid) { Exit 1 }
 $now = Get-Date
@@ -257,11 +266,7 @@ foreach ($app in @($pendingData.Apps)) {
             $days = [int][math]::Ceiling($timeSpan.TotalDays)
             $row.DaysRemainingDisplay = if ($days -eq 1) { "1 day" } else { "$days days" }
         }
-        $row.BadgeBackground      = if ($isDarkMode) { '#283141' } else { '#F1F5F9' }
-        $row.BadgeForeground      = if ($isDarkMode) { '#94A3B8' } else { '#475569' }
-        $row.BadgeBorder          = if ($isDarkMode) { '#374357' } else { '#E2E8F0' }
-        $row.RowBackground        = 'Transparent'
-        $row.RowBorder            = if ($isDarkMode) { '#2D2D2D' } else { '#F3F4F6' }
+        Set-NeutralRowStyle $row
     }
 
     $row.DaysRemainingValue = $hoursLeft
@@ -294,11 +299,7 @@ foreach ($app in @($pendingData.Apps)) {
         }
 
         $row.DaysRemainingDisplay = 'Blocked'
-        $row.BadgeBackground = if ($isDarkMode) { '#283141' } else { '#F1F5F9' }
-        $row.BadgeForeground = if ($isDarkMode) { '#94A3B8' } else { '#475569' }
-        $row.BadgeBorder = if ($isDarkMode) { '#374357' } else { '#E2E8F0' }
-        $row.RowBackground = 'Transparent'
-        $row.RowBorder = if ($isDarkMode) { '#2D2D2D' } else { '#F3F4F6' }
+        Set-NeutralRowStyle $row
         $row.IsUrgent = $false
 
         $tooltipLines = [System.Collections.Generic.List[string]]::new()
@@ -390,9 +391,11 @@ $accent = Get-WauAccentPalette -UserSid $pendingData.Config.UserSid
 $t.PrimaryBtnBg = $accent.Base
 $t.PrimaryBtnHover = $accent.Hover
 $t.PrimaryBtnPressed = $accent.Pressed
-$t.PrimaryBtnText = $accent.Text#endregion THEME COLOR TOKENS
+$t.PrimaryBtnText = $accent.Text
+#endregion THEME COLOR TOKENS
 
 #region XAML
+# jscpd:ignore-start - WPF markup: the row and header CheckBox templates differ in size and tri-state handling
 [xml]$xaml = @"
 <Window
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -904,6 +907,7 @@ $t.PrimaryBtnText = $accent.Text#endregion THEME COLOR TOKENS
     </Grid>
 </Window>
 "@
+# jscpd:ignore-end
 #endregion XAML
 
 #region WINDOW SETUP
@@ -955,7 +959,7 @@ else {
 }
 
 if ($pendingData.Config.InventoryComplete -eq $false) {
-    $instructionTxt.Text = 'Benutzerabfrage fehlgeschlagen oder Zeitlimit erreicht. Die Liste ist unvollstaendig; bitte WAU erneut starten.'
+    $instructionTxt.Text = 'The user inventory failed or timed out, so this list is incomplete. Please run WAU again.'
 }
 # Set window and header icon from WAU's notify_icon.png if available
 $iconPath = Join-Path $PSScriptRoot 'icons\notify_icon.png'
@@ -1152,67 +1156,15 @@ $window.ShowDialog() | Out-Null
 #endregion INTERACTION LOGIC
 
 #region ACT ON CHOICE
-$WAURegPath = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate'
-
+# Snooze is tracked per user and woken by the dedicated reminder task, so the
+# main task's schedule (owned by the MSI and WAU-Policies) is never modified.
 function Set-WAUSnoozeTrigger {
-    param(
-        [Parameter(Mandatory = $true)]
-        [int]$Hours
-    )
-
-    $nextPrompt = (Get-Date).AddHours($Hours)
-    $nextPromptTimeStr = $nextPrompt.ToString('o')
-
-    # 1. Write NextPromptTime to HKLM registry
-    try {
-        Set-ItemProperty -Path $WAURegPath -Name 'NextPromptTime' -Value $nextPromptTimeStr
-    }
-    catch { }
-
-    # 2. Schedule a one-time trigger on the main Winget-AutoUpdate task
-    # This guarantees WAU wakes up and re-prompts the user even if WAU is only
-    # scheduled to run at logon or on a daily/weekly interval.
-    try {
-        $wauTask = Get-ScheduledTask -TaskName 'Winget-AutoUpdate' -ErrorAction SilentlyContinue
-        if ($wauTask) {
-            $snoozeTrigger = New-ScheduledTaskTrigger -Once -At $nextPrompt
-            # Retain existing recurring triggers (Logon, Daily, Weekly) and discard expired Once triggers
-            $cleanTriggers = @($wauTask.Triggers | Where-Object {
-                if ($_.CimClass.CimClassName -ne 'MSFT_TaskTimeTrigger') { return $true }
-                $parsedDt = [DateTime]::MinValue
-                $_.StartBoundary -and [DateTime]::TryParse($_.StartBoundary, [ref]$parsedDt) -and $parsedDt -gt (Get-Date)
-            })
-            $cleanTriggers += $snoozeTrigger
-            Set-ScheduledTask -TaskPath $wauTask.TaskPath -TaskName $wauTask.TaskName -Trigger $cleanTriggers | Out-Null
-        }
-    }
-    catch { }
+    param([Parameter(Mandatory = $true)][int]$Hours)
+    try { Set-WauPromptReminder -UserSid $pendingData.Config.UserSid -At (Get-Date).AddHours($Hours) } catch { }
 }
 
 function Clear-WAUSnoozeTrigger {
-    # 1. Remove NextPromptTime from HKLM registry
-    Remove-ItemProperty -Path $WAURegPath -Name 'NextPromptTime' -ErrorAction SilentlyContinue
-
-    # 2. Remove pending/expired Once triggers on Winget-AutoUpdate
-    try {
-        $wauTask = Get-ScheduledTask -TaskName 'Winget-AutoUpdate' -ErrorAction SilentlyContinue
-        if ($wauTask) {
-            $cleanTriggers = @($wauTask.Triggers | Where-Object {
-                $_.CimClass.CimClassName -ne 'MSFT_TaskTimeTrigger'
-            })
-            if ($cleanTriggers.Count -ne $wauTask.Triggers.Count) {
-                if ($cleanTriggers.Count -gt 0) {
-                    Set-ScheduledTask -TaskPath $wauTask.TaskPath -TaskName $wauTask.TaskName -Trigger $cleanTriggers | Out-Null
-                }
-                else {
-                    # No recurring triggers remain -- set a harmless past-date trigger to avoid validation error
-                    $pastTrigger = New-ScheduledTaskTrigger -Once -At "01/01/1970"
-                    Set-ScheduledTask -TaskPath $wauTask.TaskPath -TaskName $wauTask.TaskName -Trigger $pastTrigger | Out-Null
-                }
-            }
-        }
-    }
-    catch { }
+    try { Clear-WauPromptReminder -UserSid $pendingData.Config.UserSid } catch { }
 }
 
 if ($script:Action -eq 'UpdateNow') {
@@ -1286,7 +1238,7 @@ if ($script:Action -eq 'UpdateNow') {
                 }
                 catch {
                     Remove-Item -LiteralPath $requestPath -ErrorAction SilentlyContinue
-                    [System.Windows.MessageBox]::Show("Updateauftrag konnte nicht gestartet werden: $_", 'WAU') | Out-Null
+                    [System.Windows.MessageBox]::Show("The update could not be started: $_", 'WAU') | Out-Null
                 }
             }
         }
@@ -1295,7 +1247,7 @@ if ($script:Action -eq 'UpdateNow') {
     else { Clear-WAUSnoozeTrigger }
 }
 elseif ($script:Action -eq 'Remind') {
-    # Snooze -- record NextPromptTime in registry AND set a one-time trigger on Winget-AutoUpdate
+    # Snooze -- per-user reminder plus a one-time trigger on the Winget-AutoUpdate-Reminder task
     Set-WAUSnoozeTrigger -Hours $reminderHours
 }
 # SilentDismiss: no action taken, no NextPromptTime written.

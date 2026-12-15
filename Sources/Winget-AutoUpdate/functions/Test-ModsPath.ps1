@@ -70,7 +70,7 @@ function Test-ModsPath ($ModsPath, $WingetUpdatePath, $AzureBlobSASURL) {
 
     # Remote modification sources can contain executable PowerShell and binary
     # files. Never retrieve them over unencrypted HTTP.
-    if ($ExternalMods -match '(?i)^http://') {
+    if ($ExternalMods -match '(?i)^http://') { # DevSkim: ignore DS137138 - detects and rejects plain HTTP sources
         Write-ToLog "Insecure HTTP mod source rejected. Use HTTPS: $ExternalMods" "Red"
         $Script:ReachNoPath = $True
         return $False
@@ -79,7 +79,7 @@ function Test-ModsPath ($ModsPath, $WingetUpdatePath, $AzureBlobSASURL) {
     # === Handle HTTPS URLs ===
     if ($ExternalMods -match '(?i)^https://') {
         # Require TLS 1.2 for remote executable content
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 #DevSkim: ignore DS440020 Hard-coded SSL/TLS Protocol
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 # DevSkim: ignore DS440020,DS440001 - Windows PowerShell 5.1 (.NET Framework) does not enable TLS 1.2 by default
 
         # Get directory listing from web server
         try {

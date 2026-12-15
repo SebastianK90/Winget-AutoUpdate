@@ -77,21 +77,13 @@ function Get-UpdateDeadlines {
 
         # Parse dates safely. Corrupt values are logged and the entry is purged
         # so a clean entry will be re-created on the next WAU run.
-        $firstDetected = $null
-        $deadline = $null
-
-        [string[]]$dateFormats = @('yyyy-MM-dd HH:mm:ss', 'yyyy-MM-ddTHH:mm:ss', 'yyyy-MM-dd')
-        try {
-            $firstDetected = [DateTime]::ParseExact($props.FirstDetected, $dateFormats, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None)
-        }
-        catch {
+        $firstDetected = ConvertFrom-WauDeadlineValue ([string]$props.FirstDetected)
+        if (-not $firstDetected) {
             Write-ToLog "WARNING: Unparseable FirstDetected for $appId ('$($props.FirstDetected)')" "Yellow"
         }
 
-        try {
-            $deadline = [DateTime]::ParseExact($props.Deadline, $dateFormats, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None)
-        }
-        catch {
+        $deadline = ConvertFrom-WauDeadlineValue ([string]$props.Deadline)
+        if (-not $deadline) {
             Write-ToLog "WARNING: Unparseable Deadline for $appId ('$($props.Deadline)')" "Yellow"
         }
 

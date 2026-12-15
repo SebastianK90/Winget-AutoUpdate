@@ -150,6 +150,14 @@ function Install-WingetAutoUpdate {
         $task = New-ScheduledTask -Action $taskAction -Principal $taskPrincipal -Settings $taskSettings
         Register-ScheduledTask -TaskName 'Winget-AutoUpdate-UpdateNow' -TaskPath 'WAU' -InputObject $task -Force | Out-Null
 
+        # Reminder task (SYSTEM -- wakes WAU when a user snoozed the deadline prompt).
+        # It has no trigger of its own; WAU-UpdatePrompt.ps1 adds one-time triggers.
+        $taskAction = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"${InstallPath}winget-upgrade.ps1`""
+        $taskPrincipal = New-ScheduledTaskPrincipal -UserId S-1-5-18 -RunLevel Highest
+        $taskSettings = New-ScheduledTaskSettingsSet -Compatibility Win8 -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 03:00:00 -MultipleInstances IgnoreNew
+        $task = New-ScheduledTask -Action $taskAction -Principal $taskPrincipal -Settings $taskSettings
+        Register-ScheduledTask -TaskName 'Winget-AutoUpdate-Reminder' -TaskPath 'WAU' -InputObject $task -Force | Out-Null
+
         # Set task permissions for all users
         $scheduler = New-Object -ComObject "Schedule.Service"
         $scheduler.Connect()
@@ -275,7 +283,7 @@ function Uninstall-WingetAutoUpdate {
 
     # Remove scheduled tasks
     Write-Host "-> Removing scheduled tasks."
-    @("Winget-AutoUpdate", "Winget-AutoUpdate-Notify", "Winget-AutoUpdate-UserContext", "Winget-AutoUpdate-Policies", "Winget-AutoUpdate-UpdatePrompt", "Winget-AutoUpdate-UpdateNow") | ForEach-Object {
+    @("Winget-AutoUpdate", "Winget-AutoUpdate-Notify", "Winget-AutoUpdate-UserContext", "Winget-AutoUpdate-Policies", "Winget-AutoUpdate-UpdatePrompt", "Winget-AutoUpdate-UpdateNow", "Winget-AutoUpdate-Reminder") | ForEach-Object {
         Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
     }
 

@@ -132,16 +132,6 @@ function Install-Prerequisites {
 
         # === Check WinGet CLI ===
         try {
-            # Get latest WinGet version from GitHub
-            $WinGeturl = 'https://api.github.com/repos/microsoft/winget-cli/releases/latest'
-            $WinGetAvailableVersion = ((Invoke-WebRequest $WinGeturl -UseBasicParsing | ConvertFrom-Json)[0].tag_name).TrimStart("v")
-        }
-        catch {
-            # Fallback to known version if API fails
-            $WinGetAvailableVersion = "1.11.430"
-        }
-
-        try {
             # Get currently installed WinGet version
             $WingetInfo = (Get-Item "$env:ProgramFiles\WindowsApps\Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe\winget.exe").VersionInfo | Sort-Object -Property FileVersionRaw
             $WingetCmd = $WingetInfo[-1].FileName
@@ -150,6 +140,25 @@ function Install-Prerequisites {
         catch {
             Write-ToLog "WinGet is not installed" "Red"
             $WinGetInstalledVersion = "0.0.0"
+        }
+
+        # Only replace WinGet when it is missing or older than the minimum WAU needs.
+        # Newer releases reach devices through the Store/App Installer servicing;
+        # checking GitHub on every run of every client hits API limits behind NAT.
+        $WinGetMinimumVersion = "1.11.430"
+        if ((Compare-SemVer -Version1 $WinGetInstalledVersion -Version2 $WinGetMinimumVersion) -ge 0) {
+            $WinGetAvailableVersion = $WinGetInstalledVersion
+        }
+        else {
+            try {
+                # Get latest WinGet version from GitHub
+                $WinGetReleaseApiUrl = 'https://api.github.com/repos/microsoft/winget-cli/releases/latest'
+                $WinGetAvailableVersion = ((Invoke-WebRequest $WinGetReleaseApiUrl -UseBasicParsing | ConvertFrom-Json)[0].tag_name).TrimStart("v")
+            }
+            catch {
+                # Fallback to the minimum version if the API fails
+                $WinGetAvailableVersion = $WinGetMinimumVersion
+            }
         }
 
         Write-ToLog "WinGet installed version: $WinGetInstalledVersion | WinGet available version: $WinGetAvailableVersion"
@@ -163,9 +172,25 @@ function Install-Prerequisites {
                 $WingetInstaller = "$env:TEMP\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
                 Invoke-WebRequest -Uri $WinGetURL -OutFile $WingetInstaller -UseBasicParsing
 
-                # Install WinGet
+                # Download the framework packages this release depends on (e.g. Microsoft.WindowsAppRuntime.1.8).
+                # Without them the package is provisioned anyway, but App Installer is broken for every
+                # interactive user ("winget.exe: The system cannot access the file") while SYSTEM still works.
+                Write-ToLog "-> Downloading WinGet dependencies..."
+                $DepsURL = "https://github.com/microsoft/winget-cli/releases/download/v$WinGetAvailableVersion/DesktopAppInstaller_Dependencies.zip"
+                $DepsZip = "$env:TEMP\DesktopAppInstaller_Dependencies.zip"
+                $DepsDir = "$env:TEMP\DesktopAppInstaller_Dependencies"
+                Remove-Item -Path $DepsDir -Recurse -Force -ErrorAction SilentlyContinue
+                Invoke-WebRequest -Uri $DepsURL -OutFile $DepsZip -UseBasicParsing
+                Expand-Archive -Path $DepsZip -DestinationPath $DepsDir -Force
+                $DepsFiles = @(Get-ChildItem -Path (Join-Path $DepsDir $osArch) -File -Include *.appx, *.msix -Recurse -ErrorAction SilentlyContinue | ForEach-Object FullName)
+                foreach ($dep in $DepsFiles) {
+                    if ((Get-AuthenticodeSignature -FilePath $dep).Status -ne 'Valid') { throw "Invalid signature on WinGet dependency: $dep" }
+                }
+                if (-not $DepsFiles) { throw "No WinGet dependencies found for $osArch in $DepsURL" }
+
+                # Install WinGet together with its dependencies
                 Write-ToLog "-> Installing WinGet MSIXBundle for App Installer..."
-                Add-AppxProvisionedPackage -Online -PackagePath $WingetInstaller -SkipLicense | Out-Null
+                Add-AppxProvisionedPackage -Online -PackagePath $WingetInstaller -DependencyPackagePath $DepsFiles -SkipLicense | Out-Null
                 Write-ToLog "-> WinGet MSIXBundle (v$WinGetAvailableVersion) for App Installer installed successfully!" "green"
 
                 # Reset WinGet sources after installation
@@ -181,7 +206,8 @@ function Install-Prerequisites {
             }
 
             # Cleanup installer
-            Remove-Item -Path $WingetInstaller -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path $WingetInstaller, $DepsZip -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path $DepsDir -Recurse -Force -ErrorAction SilentlyContinue
         }
         else {
             Write-ToLog "-> WinGet is up to date." "Green"
