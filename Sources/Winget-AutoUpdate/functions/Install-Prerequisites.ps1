@@ -163,9 +163,25 @@ function Install-Prerequisites {
                 $WingetInstaller = "$env:TEMP\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
                 Invoke-WebRequest -Uri $WinGetURL -OutFile $WingetInstaller -UseBasicParsing
 
-                # Install WinGet
+                # Download the framework packages this release depends on (e.g. Microsoft.WindowsAppRuntime.1.8).
+                # Without them the package is provisioned anyway, but App Installer is broken for every
+                # interactive user ("winget.exe: The system cannot access the file") while SYSTEM still works.
+                Write-ToLog "-> Downloading WinGet dependencies..."
+                $DepsURL = "https://github.com/microsoft/winget-cli/releases/download/v$WinGetAvailableVersion/DesktopAppInstaller_Dependencies.zip"
+                $DepsZip = "$env:TEMP\DesktopAppInstaller_Dependencies.zip"
+                $DepsDir = "$env:TEMP\DesktopAppInstaller_Dependencies"
+                Remove-Item -Path $DepsDir -Recurse -Force -ErrorAction SilentlyContinue
+                Invoke-WebRequest -Uri $DepsURL -OutFile $DepsZip -UseBasicParsing
+                Expand-Archive -Path $DepsZip -DestinationPath $DepsDir -Force
+                $DepsFiles = @(Get-ChildItem -Path (Join-Path $DepsDir $osArch) -File -Include *.appx, *.msix -Recurse -ErrorAction SilentlyContinue | ForEach-Object FullName)
+                foreach ($dep in $DepsFiles) {
+                    if ((Get-AuthenticodeSignature -FilePath $dep).Status -ne 'Valid') { throw "Invalid signature on WinGet dependency: $dep" }
+                }
+                if (-not $DepsFiles) { throw "No WinGet dependencies found for $osArch in $DepsURL" }
+
+                # Install WinGet together with its dependencies
                 Write-ToLog "-> Installing WinGet MSIXBundle for App Installer..."
-                Add-AppxProvisionedPackage -Online -PackagePath $WingetInstaller -SkipLicense | Out-Null
+                Add-AppxProvisionedPackage -Online -PackagePath $WingetInstaller -DependencyPackagePath $DepsFiles -SkipLicense | Out-Null
                 Write-ToLog "-> WinGet MSIXBundle (v$WinGetAvailableVersion) for App Installer installed successfully!" "green"
 
                 # Reset WinGet sources after installation
@@ -181,7 +197,8 @@ function Install-Prerequisites {
             }
 
             # Cleanup installer
-            Remove-Item -Path $WingetInstaller -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path $WingetInstaller, $DepsZip -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path $DepsDir -Recurse -Force -ErrorAction SilentlyContinue
         }
         else {
             Write-ToLog "-> WinGet is up to date." "Green"
