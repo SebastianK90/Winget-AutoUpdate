@@ -89,8 +89,10 @@ Describe 'Update-App with mods' {
         Should -Invoke Write-ToLog -ParameterFilter { $LogMsg -like 'Update skipped: override/custom*' } -Times 1
     }
 
-    It 'retries a machine upgrade once with the installer type instead of --scope after a technology mismatch' {
-        $script:WingetExit = @(-1978335090, 0)
+    It 'retries a machine upgrade once with the installer type instead of --scope after a technology mismatch (<Code>)' -ForEach @(
+        @{ Code = -1978335189 }, @{ Code = -1978335090 }
+    ) {
+        $script:WingetExit = @($Code, 0)
         Mock Get-WauScopelessInstallerType { 'inno' }
         Update-App $app
         $WingetCalls.Count | Should -Be 2

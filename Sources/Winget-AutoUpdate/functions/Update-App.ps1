@@ -120,10 +120,11 @@ Function Update-App ($app, $src = "winget") {
 
     # Narrow exception to the scope binding: WinGet ignores installers without a
     # scope declaration once --scope is passed. If that leaves only another
-    # install technology (0x8A15008E, nothing was installed), retry a machine
+    # install technology (nothing was installed; with --version WinGet reports
+    # UPDATE_NOT_APPLICABLE 0x8A15002B, otherwise 0x8A15008E), retry a machine
     # upgrade once with the installed EXE-family type fixed instead of --scope.
     # The result is still verified in the machine scope below.
-    if ($command -eq 'upgrade' -and $targetScope -eq 'machine' -and $updateExitCode -eq -1978335090) {
+    if ($command -eq 'upgrade' -and $targetScope -eq 'machine' -and $updateExitCode -in @(-1978335189, -1978335090)) {
         $scopelessType = Get-WauScopelessInstallerType -App $app -Source $src
         if ($scopelessType) {
             Write-ToLog "Installer '$scopelessType' declares no scope; retrying machine upgrade with --installer-type $scopelessType" 'Yellow'
