@@ -146,13 +146,13 @@ function Convert-WauDeadlineRegistryLayout {
         if (-not $props.FirstDetected -or -not $props.Deadline) { continue }
 
         $packageId = if ($props.PackageId) { [string]$props.PackageId } else { [string]$entry.PSChildName }
-        $matches = @($Apps | Where-Object {
+        $matchingApps = @($Apps | Where-Object {
             $_.Id -eq $packageId -and
             (-not $props.Scope -or $_.Scope -eq $props.Scope) -and
             (-not $props.UserSid -or $_.UserSid -eq $props.UserSid) -and
             (-not $props.Source -or $_.Source -eq $props.Source)
         })
-        if (-not $matches.Count) {
+        if (-not $matchingApps.Count) {
             Remove-WauLegacyDeadlineEntry -Entry $entry
             Write-ToLog "Deadline purged during registry migration (app no longer outdated): $packageId"
             continue
@@ -168,7 +168,7 @@ function Convert-WauDeadlineRegistryLayout {
         }
 
         $migrated = $true
-        foreach ($app in $matches) {
+        foreach ($app in $matchingApps) {
             try {
                 $destination = Get-WauDeadlineRegistryPath -App $app -DeadlineRegPath $DeadlineRegPath
                 $existing = Get-ItemProperty -LiteralPath $destination -ErrorAction SilentlyContinue
