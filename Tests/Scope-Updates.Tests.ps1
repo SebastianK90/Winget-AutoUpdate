@@ -52,7 +52,7 @@ Describe 'Get-WingetOutdatedApps with an unknown table format' {
         @(Get-WingetOutdatedApps -src winget -Scope machine).Count | Should -Be 0
     }
 
-    It 'still returns parsed rows' {
+    It 'returns a single outdated app (PS 5.1 unrolls one-item arrays)' {
         Mock Invoke-WauWingetList {
             [pscustomobject]@{ ExitCode = 0; Details = $false; Output = @(
                 'Name          Id              Version  Available  Source'
