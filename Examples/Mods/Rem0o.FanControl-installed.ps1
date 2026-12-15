@@ -17,18 +17,18 @@ $ServiceDisplayNames = @('FanControl*')
 
 
 <# MAIN #>
+# Outside WAU (manual test) there is no Write-ToLog.
+$insideWau = [bool](Get-Command Write-ToLog -ErrorAction SilentlyContinue)
 function Write-ModLog ($Message, $Color = 'DarkYellow') {
-    if (Get-Command Write-ToLog -ErrorAction SilentlyContinue) { Write-ToLog $Message $Color } else { Write-Host $Message }
+    if ($insideWau) { Write-ToLog $Message $Color } else { Write-Host $Message -ForegroundColor $Color }
 }
 
 foreach ($service in @(Get-Service -DisplayName $ServiceDisplayNames -ErrorAction SilentlyContinue)) {
-    if ($service.Status -eq 'Running') { Write-ModLog "-> Service '$($service.DisplayName)' is running"; continue }
-    Write-ModLog "-> Starting service '$($service.DisplayName)' ($($service.Name))..."
-    try {
-        Start-Service -Name $service.Name -ErrorAction Stop
-        Write-ModLog "-> Service '$($service.DisplayName)' started" 'Green'
+    if ($service.Status -ne 'Running') {
+        Write-ModLog "-> Starting service '$($service.DisplayName)' ($($service.Name))..."
+        Start-Service -Name $service.Name -ErrorAction SilentlyContinue
+        $service.Refresh()
     }
-    catch {
-        Write-ModLog "-> Could not start service '$($service.DisplayName)': $($_.Exception.Message)" 'Red'
-    }
+    $color = if ($service.Status -eq 'Running') { 'Green' } else { 'Red' }
+    Write-ModLog "-> Service '$($service.DisplayName)' is $($service.Status)" $color
 }
