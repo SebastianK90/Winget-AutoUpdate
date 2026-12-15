@@ -34,9 +34,20 @@ if ($GPOManagementDetected) {
     Set-Content -Path $GPOLogFile -Value "###  POLICY CYCLE - $(Get-Date)  ###`n"
 
     # Get current scheduled task configuration
-    $WAUTask = Get-ScheduledTask -TaskName 'Winget-AutoUpdate' -ErrorAction SilentlyContinue
-    $currentTriggers = $WAUTask.Triggers
+    # Address the task by its fixed path: on some systems Get-ScheduledTask fails (0x80070002)
+    # although the task exists and Set-ScheduledTask still works (upstream issue #1215).
+    $WAUTaskPath = '\WAU\'
+    $WAUTaskName = 'Winget-AutoUpdate'
     $configChanged = $false
+    try {
+        $currentTriggers = (Get-ScheduledTask -TaskPath $WAUTaskPath -TaskName $WAUTaskName -ErrorAction Stop).Triggers
+    }
+    catch {
+        # Current triggers unknown: rewrite them from policy.
+        $currentTriggers = $null
+        $configChanged = $true
+        Add-Content -Path $GPOLogFile -Value "Could not read task $WAUTaskPath$WAUTaskName ($($_.Exception.Message)); rewriting its triggers."
+    }
 
     # === Check if LogOn trigger setting has changed ===
     $hasLogonTrigger = $currentTriggers | Where-Object { $_.CimClass.CimClassName -eq "MSFT_TaskLogonTrigger" }
@@ -127,13 +138,17 @@ if ($GPOManagementDetected) {
         }
 
         # Apply new triggers or disable task
-        if ($taskTriggers) {
-            Set-ScheduledTask -TaskPath $WAUTask.TaskPath -TaskName $WAUTask.TaskName -Trigger $taskTriggers | Out-Null
-        }
-        else {
+        if (-not $taskTriggers) {
             # Disable by setting a past due date
             $taskTriggers = New-ScheduledTaskTrigger -Once -At "01/01/1970"
-            Set-ScheduledTask -TaskPath $WAUTask.TaskPath -TaskName $WAUTask.TaskName -Trigger $taskTriggers | Out-Null
+        }
+        try {
+            Set-ScheduledTask -TaskPath $WAUTaskPath -TaskName $WAUTaskName -Trigger $taskTriggers -ErrorAction Stop | Out-Null
+        }
+        catch {
+            # Do not log the policy as applied when the task was not updated.
+            Add-Content -Path $GPOLogFile -Value "`nFAILED to update task $WAUTaskPath$WAUTaskName triggers: $($_.Exception.Message)"
+            Exit 1
         }
     }
 
