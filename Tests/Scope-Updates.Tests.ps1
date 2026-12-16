@@ -156,19 +156,21 @@ Describe 'Get-WauPromptAnswer' {
 
 Describe 'Use-WauMigrationApproval' {
     BeforeEach {
-        $script:App = [pscustomobject]@{ Id = 'Plezy.App'; AvailableVersion = '1.2.3' }
+        $script:App = [pscustomobject]@{ Id = 'Plezy.App'; AvailableVersion = '1.2.3'; UserSid = 'S-1-5-21-1-2-3-1001' }
         Mock Remove-ItemProperty {}
     }
 
     It 'accepts a fresh approval for the same version once' {
-        Mock Get-ItemProperty { [pscustomobject]@{ 'Plezy.App' = "1.2.3|$([datetime]::UtcNow.AddMinutes(-5).ToString('o'))" } }
+        Mock Get-ItemProperty { [pscustomobject]@{ 'Plezy.App' = "1.2.3|$([datetime]::UtcNow.AddMinutes(-5).ToString('o'))|S-1-5-21-1-2-3-1001" } }
         Use-WauMigrationApproval -App $App -Path 'HKLM:\x' | Should -BeTrue
         Should -Invoke Remove-ItemProperty -Times 1 -Exactly
     }
 
     It 'rejects <Name>' -ForEach @(
         @{ Name = 'a missing approval'; Value = $null }
-        @{ Name = 'another version'; Value = "1.2.4|$([datetime]::UtcNow.ToString('o'))" }
+        @{ Name = 'another version'; Value = "1.2.4|$([datetime]::UtcNow.ToString('o'))|S-1-5-21-1-2-3-1001" }
+        @{ Name = 'another user'; Value = "1.2.3|$([datetime]::UtcNow.ToString('o'))|S-1-5-21-1-2-3-1002" }
+        @{ Name = 'an approval without user (3.0.4)'; Value = "1.2.3|$([datetime]::UtcNow.ToString('o'))" }
         @{ Name = 'an expired approval'; Value = "1.2.3|$([datetime]::UtcNow.AddHours(-3).ToString('o'))" }
         @{ Name = 'a future timestamp'; Value = "1.2.3|$([datetime]::UtcNow.AddDays(1).ToString('o'))" }
         @{ Name = 'an unreadable value'; Value = 'garbage' }
@@ -195,5 +197,39 @@ Describe 'Remove-WauRequestDirectory' {
 
         $request | Should -Not -Exist
         Join-Path $target 'keep.txt' | Should -Exist
+    }
+}
+
+Describe 'User response file' {
+    BeforeEach {
+        Mock Start-Sleep {}
+        $script:Path = Join-Path $TestDrive 'result.json'
+        Set-Content -LiteralPath $Path -Value '' -NoNewline
+    }
+
+    It 'returns nothing while the file is empty' {
+        Read-WauResponseJson -Path $Path | Should -BeNullOrEmpty
+    }
+
+    It 'returns nothing for a partly written answer' {
+        Set-Content -LiteralPath $Path -Value '{"Action":' -NoNewline
+        Read-WauResponseJson -Path $Path | Should -BeNullOrEmpty
+    }
+
+    It 'reads back what was written in place, replacing a longer earlier answer' {
+        Write-WauResponseJson -Path $Path -Value ([pscustomobject]@{ Action = 'Remind'; Keys = @('a', 'b', 'c') })
+        Write-WauResponseJson -Path $Path -Value ([pscustomobject]@{ Action = 'UpdateNow' })
+        (Read-WauResponseJson -Path $Path).Action | Should -Be 'UpdateNow'
+    }
+
+    It 'never creates the file' {
+        Remove-Item -LiteralPath $Path
+        { Write-WauResponseJson -Path $Path -Value @{} } | Should -Throw
+        $Path | Should -Not -Exist
+    }
+
+    It 'rejects an oversized answer' {
+        Set-Content -LiteralPath $Path -Value ('x' * 2KB) -NoNewline
+        { Read-WauResponseJson -Path $Path -MaxBytes 1KB } | Should -Throw
     }
 }

@@ -143,7 +143,8 @@ $pendingData = $null
 $promptDir = $null
 foreach ($directory in @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $Script:WauPromptRoot) -Directory -ErrorAction SilentlyContinue |
         Sort-Object CreationTimeUtc -Descending)) {
-    if (Test-Path -LiteralPath (Join-Path $directory.FullName 'response\result.json')) { continue }
+    $answer = Get-Item -LiteralPath (Join-Path $directory.FullName 'result.json') -Force -ErrorAction SilentlyContinue
+    if (-not $answer -or $answer.Length -gt 0) { continue }
     try { $candidate = Get-Content -LiteralPath (Join-Path $directory.FullName 'pending.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json }
     catch { continue }
     if ($candidate.Config.UserSid -eq $currentSid -and $candidate.Config.PromptId -eq $directory.Name) {
@@ -209,7 +210,8 @@ foreach ($app in @($pendingData.Apps)) {
     $row.IsSelected       = ($hoursLeft -le 0 -and $row.CanUpdate -and -not $app.RequiresScopeMigration)
     $row.Id               = $app.Id
     $row.Key              = $app.Key
-    $row.ScopeDisplay     = if ($app.Scope -eq 'user') { 'User' } else { 'Machine' }
+    # The name of a user-scoped app comes from the user's inventory; the WinGet Id is what gets installed.
+    $row.ScopeDisplay     = "$($app.Id) | " + $(if ($app.Scope -eq 'user') { 'User' } else { 'Machine' })
     if ($app.RequiresScopeMigration) { $row.ScopeDisplay += ' -> Machine (consent required)' }
     if ($app.BlockReason) { $row.ScopeDisplay += " | $($app.BlockReason)" }
     if ($app.Version -eq 'Unknown') { $row.ScopeDisplay += ' | installed version unknown' }
@@ -1156,12 +1158,12 @@ $window.ShowDialog() | Out-Null
 # UAC approval.
 function Send-WauPromptAnswer {
     param([string]$Action, [string[]]$Keys = @(), [string[]]$Migrations = @())
-    if (-not (Test-Path -LiteralPath (Join-Path $promptDir 'response'))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $promptDir 'result.json'))) {
         # A newer WAU run replaced this list or it was already answered.
         [System.Windows.MessageBox]::Show('This update list is out of date. Winget Auto Update will show a current one at its next run.', 'WAU') | Out-Null
         return
     }
-    Write-WauAtomicJson (Join-Path $promptDir 'response\result.json') ([pscustomobject]@{
+    Write-WauResponseJson (Join-Path $promptDir 'result.json') ([pscustomobject]@{
         PromptId = $pendingData.Config.PromptId; UserSid = $currentSid; Action = $Action
         Keys = @($Keys); Migrations = @($Migrations)
     })

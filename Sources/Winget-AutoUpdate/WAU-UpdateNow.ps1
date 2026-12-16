@@ -7,7 +7,7 @@
     Triggered when the user clicks "Update Now" in the WAU deadline prompt dialog.
 
     Processes the answers that the update prompt (running as the user) wrote to
-    config\prompts\<id>\response\result.json. The answer is untrusted: it can only
+    config\prompts\<id>\result.json. The answer is untrusted: it can only
     select apps that SYSTEM itself offered in that prompt's pending.json, and all
     app data comes from pending.json. A user-to-machine migration additionally
     needs the administrator approval that WAU-ApproveMigration.ps1 records after
@@ -96,14 +96,12 @@ Write-ToLog "Selected winget instance: $Script:Winget"
 function Get-WauPromptAnswers {
     $root = Join-Path $Script:WorkingDir $Script:WauPromptRoot
     foreach ($directory in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTimeUtc)) {
-        $responsePath = Join-Path $directory.FullName 'response\result.json'
-        if (-not (Test-Path -LiteralPath $responsePath -PathType Leaf)) { continue }
+        # Unanswered prompts (and folders of earlier versions) stay until they expire.
+        try { $response = Read-WauResponseJson -Path (Join-Path $directory.FullName 'result.json') -MaxBytes 1MB }
+        catch { $response = $null; Write-ToLog "Prompt answer $($directory.Name) rejected: $_" 'Yellow'; Remove-WauRequestDirectory -Path $directory.FullName }
+        if (-not $response) { continue }
         try {
-            $file = Get-Item -LiteralPath $responsePath -Force -ErrorAction Stop
-            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point in prompt answer.' }
-            if ($file.Length -gt 1MB) { throw 'Oversized prompt answer.' }
             $pending = Get-Content -LiteralPath (Join-Path $directory.FullName 'pending.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
-            $response = Get-Content -LiteralPath $responsePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
             if ($pending.Config.PromptId -ne $directory.Name -or $response.PromptId -ne $directory.Name -or
                 $response.UserSid -ne $pending.Config.UserSid) { throw 'Prompt answer does not match its prompt.' }
             if ([datetime]::UtcNow - [datetime]::Parse($pending.Config.CreatedUtc).ToUniversalTime() -gt [TimeSpan]::FromHours(24)) { throw 'Prompt expired.' }
@@ -169,7 +167,7 @@ function Invoke-WauPromptAnswer {
             $requestHadFailure = $true
             continue
         }
-        $reason = Get-WauBlockReason $app
+        $reason = if ($app.RequiresScopeMigration) { Get-WauMigrationBlockReason $app } else { Get-WauBlockReason $app }
         if ($reason) {
             Write-ToLog "$($app.Id): $reason" 'Yellow'
             $requestHadFailure = $true

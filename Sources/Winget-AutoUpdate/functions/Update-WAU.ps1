@@ -30,9 +30,8 @@ function Update-WAU {
     try {
         Write-ToLog "Downloading the GitHub Repository version $WAUAvailableVersion" "Cyan"
 
-        # Use a unique directory for this download.
-        $MsiFolder = Join-Path $env:TEMP ('WAU_' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $MsiFolder -ErrorAction Stop | Out-Null
+        # SYSTEM's TEMP is user-writable; download into a SYSTEM/Administrators-only folder.
+        $MsiFolder = New-WauPrivateDirectory
 
         # Download the MSI package
         $MsiFile = Join-Path $MsiFolder "WAU.msi"

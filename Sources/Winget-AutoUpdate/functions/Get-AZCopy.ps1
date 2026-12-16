@@ -75,6 +75,15 @@ Function Get-AZCopy ($WingetUpdatePath) {
             $AZCopyEXEPath = $AZCopyPathSearch
         }
 
+        # It runs as SYSTEM: only a Microsoft-signed azcopy.exe is used.
+        try { Assert-WauMicrosoftSignature "$AZCopyEXEPath\azcopy.exe" }
+        catch {
+            Write-ToLog "AzCopy rejected: $_" 'Red'
+            Remove-Item -LiteralPath "$AZCopyEXEPath" -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath "$WingetUpdatePath\azcopyv10.zip" -Force -ErrorAction SilentlyContinue
+            return
+        }
+
         # Copy executable to main folder
         Write-ToLog "Copying 'azcopy.exe' to main folder"
         Copy-Item "$AZCopyEXEPath\azcopy.exe" -Destination "$WingetUpdatePath\"

@@ -5,11 +5,11 @@
 .DESCRIPTION
     Runs as SYSTEM. Writes the pending apps and reminder config to a protected
     prompt folder (config\prompts\<id>\pending.json) that only the target user
-    can read, with a response subfolder only that user can write. Then starts
+    can read, with an empty result.json whose content only that user can write. Then starts
     the Winget-AutoUpdate-UpdatePrompt task, which shows the WPF dialog as the
     logged-on user, never as SYSTEM.
 
-    The dialog writes the user's choice to response\result.json and starts the
+    The dialog writes the user's choice to result.json and starts the
     Winget-AutoUpdate-UpdateNow task. UpdateNow acts only on apps listed in
     pending.json; the answer can select them, nothing more.
 
