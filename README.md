@@ -52,6 +52,7 @@ You can update only pre-selected apps by enabling allowlist mode.
 - Set WAU_UseWhiteList=1 in the WAU configuration registry key under `HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate`
 - On 64-bit Windows WAU may also consider the 32-bit registry view `HKLM:\SOFTWARE\WOW6432Node\Romanitho\Winget-AutoUpdate`
 - Place `included_apps.txt` in the WAU install folder (for example `C:\Program Files\Winget-AutoUpdate\included_apps.txt`)
+- Without a GPO list or a file in the WAU install folder, `%ProgramData%\Winget-AutoUpdate\included_apps.txt` is used, but only for user-scoped apps: standard users can write that folder, so it never allows machine-scoped apps.
 
 If allowlist mode is enabled, WAU reads `included_apps.txt` and ignores `excluded_apps.txt`. Otherwise, WAU ignores `included_apps.txt`.
 

@@ -2,7 +2,7 @@ function Get-WauBlockReason {
     param($App)
     if (-not ($App.Scope -eq 'user' -and $Script:WAUConfig.WAU_BypassListForUsers -eq 1)) {
         if ($Script:WAUConfig.WAU_UseWhiteList -eq 1) {
-            $included = @(Get-IncludedApps)
+            $included = @(Get-IncludedApps -App $App)
             if (-not @($included | Where-Object { $App.Id -like $_ }).Count) { return 'Not in allowlist' }
         }
         else {

@@ -4,12 +4,19 @@
 
 .DESCRIPTION
     Returns application IDs to include in automatic updates (whitelist mode).
-    Priority: GPO registry > local file.
+    Priority: GPO registry > local file > shared ProgramData file.
+    The shared ProgramData file is writable by standard users, so it only
+    applies to user-scoped apps, never to machine-scoped apps.
+
+.PARAMETER App
+    Optional app object (Scope). Without it, or for machine-scoped apps,
+    the ProgramData file is ignored.
 
 .OUTPUTS
     Array of application IDs to include.
 #>
 function Get-IncludedApps {
+    param($App)
 
     $GPOPath = "HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate\WhiteList"
     $LocalFile = "$WorkingDir\included_apps.txt"
@@ -29,7 +36,7 @@ function Get-IncludedApps {
             ForEach-Object { $_.Trim() } |
             Where-Object { $_ -and -not $_.StartsWith("#") }
     }
-    elseif ($env:ProgramData -and (Test-Path ([System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'included_apps.txt')))) {
+    elseif ($App -and $App.Scope -eq 'user' -and $env:ProgramData -and (Test-Path ([System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'included_apps.txt')))) {
         $ProgramDataFile = [System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'included_apps.txt')
         Write-ToLog "-> Successfully loaded shared included apps list: $ProgramDataFile"
         $AppIDs = (Get-Content $ProgramDataFile -ErrorAction SilentlyContinue) |
