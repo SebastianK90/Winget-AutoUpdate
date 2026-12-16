@@ -17,8 +17,8 @@
         <Property Id="ARPCOMMENTS" Value="$(var.Comment)" />
         <Property Id="ARPPRODUCTICON" Value="icon.ico" />
         <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Run WAU after closing this wizard." />
-        <Property Id="ARPHELPLINK" Value="https://github.com/Romanitho/Winget-AutoUpdate" />
-        <Property Id="ARPURLINFOABOUT" Value="https://github.com/Romanitho/Winget-AutoUpdate" />
+        <Property Id="ARPHELPLINK" Value="https://github.com/SebastianK90/Winget-AutoUpdate" />
+        <Property Id="ARPURLINFOABOUT" Value="https://github.com/SebastianK90/Winget-AutoUpdate" />
         <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
 
         <!-- Check for Powershell -->

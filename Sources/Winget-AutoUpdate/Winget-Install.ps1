@@ -18,7 +18,7 @@ To allow upgrade app if present. Works with AppIDs
 Used to specify logpath. Default is same folder as Winget-Autoupdate project
 
 .PARAMETER WAUWhiteList
-Adds the app to the Winget-AutoUpdate White List. More info: https://github.com/Romanitho/Winget-AutoUpdate
+Adds the app to the Winget-AutoUpdate White List. More info: https://github.com/SebastianK90/Winget-AutoUpdate
 If '-Uninstall' is used, it removes the app from WAU White List.
 
 .PARAMETER Source
