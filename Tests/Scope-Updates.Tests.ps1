@@ -120,3 +120,80 @@ Describe 'Get-WauScopelessInstallerType' {
         Get-WauScopelessInstallerType $fc winget | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Get-WauPromptAnswer' {
+    BeforeAll {
+        $script:Pending = [pscustomobject]@{ Apps = @(
+            [pscustomobject]@{ Key = 'm1'; Id = 'Machine.App'; Scope = 'machine'; CanUpdate = $true }
+            [pscustomobject]@{ Key = 'u1'; Id = 'User.App'; Scope = 'user'; CanUpdate = $true }
+            [pscustomobject]@{ Key = 'b1'; Id = 'Blocked.App'; Scope = 'machine'; CanUpdate = $false }
+        ) }
+    }
+
+    It 'keeps only keys that SYSTEM offered as updatable' {
+        $answer = Get-WauPromptAnswer -Pending $Pending -Response ([pscustomobject]@{
+            Action = 'UpdateNow'; Keys = @('m1', 'b1', 'Evil.App'); Migrations = @() })
+        @($answer.Apps.Key) | Should -Be @('m1')
+    }
+
+    It 'takes app data from the offer, not from the answer' {
+        $answer = Get-WauPromptAnswer -Pending $Pending -Response ([pscustomobject]@{
+            Action = 'UpdateNow'; Keys = @('u1'); Apps = @([pscustomobject]@{ Key = 'u1'; Id = 'Evil.App'; Scope = 'machine' }) })
+        $answer.Apps[0].Id | Should -Be 'User.App'
+        $answer.Apps[0].Scope | Should -Be 'user'
+    }
+
+    It 'accepts migrations only for offered user-scoped apps' {
+        $answer = Get-WauPromptAnswer -Pending $Pending -Response ([pscustomobject]@{
+            Action = 'UpdateNow'; Keys = @('m1', 'u1'); Migrations = @('m1', 'u1', 'Evil.App') })
+        @($answer.Migrations) | Should -Be @('u1')
+    }
+
+    It 'rejects unknown actions' {
+        (Get-WauPromptAnswer -Pending $Pending -Response ([pscustomobject]@{ Action = 'Install' })).Action | Should -Be ''
+    }
+}
+
+Describe 'Use-WauMigrationApproval' {
+    BeforeEach {
+        $script:App = [pscustomobject]@{ Id = 'Plezy.App'; AvailableVersion = '1.2.3' }
+        Mock Remove-ItemProperty {}
+    }
+
+    It 'accepts a fresh approval for the same version once' {
+        Mock Get-ItemProperty { [pscustomobject]@{ 'Plezy.App' = "1.2.3|$([datetime]::UtcNow.AddMinutes(-5).ToString('o'))" } }
+        Use-WauMigrationApproval -App $App -Path 'HKLM:\x' | Should -BeTrue
+        Should -Invoke Remove-ItemProperty -Times 1 -Exactly
+    }
+
+    It 'rejects <Name>' -ForEach @(
+        @{ Name = 'a missing approval'; Value = $null }
+        @{ Name = 'another version'; Value = "1.2.4|$([datetime]::UtcNow.ToString('o'))" }
+        @{ Name = 'an expired approval'; Value = "1.2.3|$([datetime]::UtcNow.AddHours(-3).ToString('o'))" }
+        @{ Name = 'a future timestamp'; Value = "1.2.3|$([datetime]::UtcNow.AddDays(1).ToString('o'))" }
+        @{ Name = 'an unreadable value'; Value = 'garbage' }
+    ) {
+        $v = $Value
+        Mock Get-ItemProperty { [pscustomobject]@{ 'Plezy.App' = $v } }.GetNewClosure()
+        Use-WauMigrationApproval -App $App -Path 'HKLM:\x' | Should -BeFalse
+    }
+}
+
+Describe 'Remove-WauRequestDirectory' {
+    BeforeEach { Mock Write-ToLog {} }
+
+    It 'removes a link inside the folder without touching its target' {
+        $target = Join-Path $TestDrive 'outside'
+        New-Item -ItemType Directory -Path $target | Out-Null
+        Set-Content (Join-Path $target 'keep.txt') 'x'
+        $request = Join-Path $TestDrive 'request'
+        New-Item -ItemType Directory -Path (Join-Path $request 'response') -Force | Out-Null
+        Set-Content (Join-Path $request 'response/result.json') '{}'
+        New-Item -ItemType SymbolicLink -Path (Join-Path $request 'response/link') -Target $target | Out-Null
+
+        Remove-WauRequestDirectory -Path $request
+
+        $request | Should -Not -Exist
+        Join-Path $target 'keep.txt' | Should -Exist
+    }
+}

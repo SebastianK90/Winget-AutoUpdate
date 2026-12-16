@@ -2,7 +2,7 @@ function Get-WauBlockReason {
     param($App)
     if (-not ($App.Scope -eq 'user' -and $Script:WAUConfig.WAU_BypassListForUsers -eq 1)) {
         if ($Script:WAUConfig.WAU_UseWhiteList -eq 1) {
-            $included = @(Get-IncludedApps)
+            $included = @(Get-IncludedApps -App $App)
             if (-not @($included | Where-Object { $App.Id -like $_ }).Count) { return 'Not in allowlist' }
         }
         else {
@@ -47,6 +47,7 @@ function Invoke-WauDeadlineCycle {
     $apps = @($apps | Sort-Object Key -Unique)
     Write-ToLog "Deadline cycle: $($apps.Count) update(s) available" 'Gray'
     Convert-WauDeadlineRegistryLayout -Apps $apps
+    $migrated = @()
     foreach ($app in $apps) {
         $app | Add-Member NoteProperty BlockReason (Get-WauBlockReason $app) -Force
         $app | Add-Member NoteProperty CanUpdate ([string]::IsNullOrEmpty($app.BlockReason)) -Force
@@ -57,6 +58,12 @@ function Invoke-WauDeadlineCycle {
             continue
         }
         $null = Set-WauScopePlan -App $app -Source $app.Source
+        if ($app.RequiresScopeMigration -and (Test-WauMachineInstalled -App $app -Source $app.Source)) {
+            Remove-WauUpdateDeadline -App $app
+            $migrated += $app.Key
+            Write-ToLog "$($app.Name): already installed machine-wide; leftover user installation is not offered for migration" 'Gray'
+            continue
+        }
         if ($app.InstallerSupport -eq 'Unavailable' -and -not $app.RequiresScopeMigration) {
             if (-not $app.IsDeferred) { $app.BlockReason = 'No compatible installer for existing scope' }
             $app.CanUpdate = $false
@@ -70,6 +77,7 @@ function Invoke-WauDeadlineCycle {
         }
         Set-UpdateDeadline -App $app -DeadlineHours $DeadlineHours -StartAfter $deferEnd
     }
+    $apps = @($apps | Where-Object { $_.Key -notin $migrated })
     # Do not purge another user's deadlines or treat a failed scan as an empty scan.
     $deadlines = @(Get-UpdateDeadlines)
     foreach ($entry in $deadlines) {

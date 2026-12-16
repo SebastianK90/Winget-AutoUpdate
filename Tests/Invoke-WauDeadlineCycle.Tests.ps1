@@ -71,3 +71,35 @@ Describe 'Invoke-WauDeadlineCycle with a deferral' {
         Should -Invoke Set-UpdateDeadline -Times 1 -Exactly -ParameterFilter { $null -eq $StartAfter }
     }
 }
+
+Describe 'Invoke-WauDeadlineCycle after a scope migration' {
+    BeforeEach {
+        $Script:WAUConfig = [pscustomobject]@{ WAU_UseWhiteList = 0; WAU_BypassListForUsers = 0; WAU_CompanyName = '' }
+        $Script:WorkingDir = $TestDrive
+        $Script:WingetSourceCustom = 'winget'
+        $script:app = [pscustomobject]@{ Id = 'Plezy.App'; Name = 'Plezy'; Version = '2.25.0'; AvailableVersion = '2.26.0'; Scope = 'user'; UserSid = 'S-1-5-21-1-2-3-1001'; Source = 'winget'; Key = 'u' }
+        Mock Write-ToLog {}
+        Mock Get-WingetOutdatedApps { $script:app }
+        Mock Get-WauInteractiveUser { $null }
+        Mock Convert-WauDeadlineRegistryLayout {}
+        Mock Get-ExcludedApps { @() }
+        Mock Test-PackageDeferral { $false }
+        Mock Set-WauScopePlan { $App | Add-Member NoteProperty RequiresScopeMigration $true -Force; $App | Add-Member NoteProperty InstallerSupport 'Unavailable' -Force }
+        Mock Set-UpdateDeadline {}
+        Mock Get-UpdateDeadlines { @() }
+        Mock Remove-WauUpdateDeadline {}
+    }
+
+    It 'does not offer the leftover user copy again once the package is machine-wide' {
+        Mock Test-WauMachineInstalled { $true }
+        Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
+        Should -Invoke Set-UpdateDeadline -Times 0
+        Should -Invoke Remove-WauUpdateDeadline -Times 1 -ParameterFilter { $App.Key -eq 'u' }
+    }
+
+    It 'still offers the migration while no machine installation exists' {
+        Mock Test-WauMachineInstalled { $false }
+        Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
+        Should -Invoke Set-UpdateDeadline -Times 1
+    }
+}

@@ -132,13 +132,13 @@ function Install-WingetAutoUpdate {
         $task = New-ScheduledTask -Action $taskAction -Principal $taskPrincipal -Settings $taskSettings -Trigger $taskTrigger
         Register-ScheduledTask -TaskName 'Winget-AutoUpdate-Policies' -TaskPath 'WAU' -InputObject $task -Force | Out-Null
 
-        # UpdatePrompt task. The launcher reads the protected target SID and uses
-        # ServiceUI -session:<id>; process-name matching is ambiguous with RDP/FUS.
-        $taskAction = New-ScheduledTaskAction -Execute "powershell.exe" `
-            -Argument "-NoProfile -ExecutionPolicy Bypass -File `"${InstallPath}WAU-LaunchUpdatePrompt.ps1`"" `
+        # UpdatePrompt task. Runs as the logged-on user, never as SYSTEM: the dialog
+        # picks the prompt SYSTEM published for its own SID and exits otherwise.
+        $taskAction = New-ScheduledTaskAction -Execute "conhost.exe" `
+            -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Sta -File WAU-UpdatePrompt.ps1" `
             -WorkingDirectory $InstallPath
-        $taskPrincipal = New-ScheduledTaskPrincipal -UserId S-1-5-18 -RunLevel Highest
-        $taskSettings = New-ScheduledTaskSettingsSet -Compatibility Win8 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 00:15:00 -MultipleInstances IgnoreNew
+        $taskPrincipal = New-ScheduledTaskPrincipal -GroupId S-1-5-11
+        $taskSettings = New-ScheduledTaskSettingsSet -Compatibility Win8 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 1.00:00:00 -MultipleInstances Parallel
         $task = New-ScheduledTask -Action $taskAction -Principal $taskPrincipal -Settings $taskSettings
         Register-ScheduledTask -TaskName 'Winget-AutoUpdate-UpdatePrompt' -TaskPath 'WAU' -InputObject $task -Force | Out-Null
 
@@ -161,9 +161,12 @@ function Install-WingetAutoUpdate {
         # Set task permissions for all users
         $scheduler = New-Object -ComObject "Schedule.Service"
         $scheduler.Connect()
-        $task = $scheduler.GetFolder("WAU").GetTask("Winget-AutoUpdate")
-        $sec = $task.GetSecurityDescriptor(0xF) + '(A;;GRGX;;;AU)'
-        $task.SetSecurityDescriptor($sec, 0)
+        # UpdateNow too: the prompt (running as the user) starts it after answering.
+        foreach ($taskName in @("Winget-AutoUpdate", "Winget-AutoUpdate-UpdateNow")) {
+            $task = $scheduler.GetFolder("WAU").GetTask($taskName)
+            $sec = $task.GetSecurityDescriptor(0xF) + '(A;;GRGX;;;AU)'
+            $task.SetSecurityDescriptor($sec, 0)
+        }
 
         # Copy app list (except on self-update)
         if ($AppListPath -and ($AppListPath -notlike "$InstallPath*")) {

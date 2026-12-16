@@ -52,6 +52,7 @@ You can update only pre-selected apps by enabling allowlist mode.
 - Set WAU_UseWhiteList=1 in the WAU configuration registry key under `HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate`
 - On 64-bit Windows WAU may also consider the 32-bit registry view `HKLM:\SOFTWARE\WOW6432Node\Romanitho\Winget-AutoUpdate`
 - Place `included_apps.txt` in the WAU install folder (for example `C:\Program Files\Winget-AutoUpdate\included_apps.txt`)
+- Without a GPO list or a file in the WAU install folder, `%ProgramData%\Winget-AutoUpdate\included_apps.txt` is used, but only for user-scoped apps: standard users can write that folder, so it never allows machine-scoped apps.
 
 If allowlist mode is enabled, WAU reads `included_apps.txt` and ignores `excluded_apps.txt`. Otherwise, WAU ignores `included_apps.txt`.
 
@@ -97,7 +98,8 @@ WAU runs with system and user contexts. This way, even apps installed on User's 
 
 ### Security hardening
 
-- The update GUI is launched into the Windows session associated with the scanned user. ServiceUI uses that session ID rather than selecting an arbitrary `explorer.exe` process. If the session cannot be determined unambiguously, WAU skips the prompt and records the reason in the log. This also applies to installations without the helper prompt task.
+- The update GUI runs as the logged-on user (task `Winget-AutoUpdate-UpdatePrompt`), never as SYSTEM. SYSTEM publishes the pending updates in a folder only that user can read; the user's answer can only select apps SYSTEM offered there, and the SYSTEM task `Winget-AutoUpdate-UpdateNow` carries it out. Without the prompt task (file-only deployments) no update GUI is shown.
+- Moving a user-scoped app to a machine-wide installation from the update GUI requires an administrator's UAC consent. Standard users need administrator credentials for it; without UAC consent the app stays as it is. Once migrated, SYSTEM updates the app like any other machine app.
 - Remote Mods, app lists and Azure Blob Mod URLs must use HTTPS. AzCopy and downloaded Mod/list files follow only HTTPS redirects and require TLS 1.2. Downloads replace existing files only after a complete, successful transfer; remote Mod filenames are validated.
 - SYSTEM and user update logs are stored separately. The central SYSTEM log removes explicit write permissions previously granted to Authenticated Users.
 

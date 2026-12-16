@@ -406,6 +406,18 @@ function Get-WauInstallerSupport {
 # fails with UPDATE_INSTALL_TECHNOLOGY_MISMATCH when another installer type
 # (e.g. portable) declares the scope. Installers that declare any scope are
 # never returned, so the caller cannot land in the wrong scope.
+# True when the package is installed machine-wide in any version. After a
+# user-to-machine migration the old user copy stays behind; SYSTEM updates the
+# machine copy, so the user copy must not be offered for migration again.
+function Test-WauMachineInstalled {
+    param($App, [string]$Source)
+    $result = Invoke-WauWingetList -Arguments @('--id', $App.Id, '--exact', '--source', $Source, '--scope', 'machine')
+    if ($result.ExitCode -ne 0) { return $false }
+    $installed = if ($result.Details) { @(ConvertFrom-WauWingetDetails $result.Output -Source $Source) }
+                 else { @(ConvertFrom-WauWingetTable $result.Output) }
+    return [bool]($installed | Where-Object { $_.Id -eq $App.Id })
+}
+
 function Get-WauScopelessInstallerType {
     param($App, [string]$Source)
     foreach ($type in @('inno', 'exe', 'nullsoft', 'burn')) {
@@ -584,17 +596,9 @@ namespace Wau.Native {
     $window.FindName('PackageText').Text = "$DisplayName $($App.AvailableVersion) can no longer be updated as a user-scoped installation."
     $window.FindName('WarningText').Text = 'The existing user-scoped installation and personal data will not be removed automatically. Depending on the application, both installations may remain installed.'
 
-    $runsAsSystem = [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
-    if ($runsAsSystem) {
-        # ServiceUI makes the SYSTEM-owned dialog visible in the user session.
-        # No elevation is required because the protected worker already owns it.
-        $window.FindName('ExplanationText').Text = 'The new version supports only a machine-scoped installation for all users. Confirm that Winget Auto Update may install this version for all users.'
-        $window.FindName('ApproveButton').Content = 'Install for all users'
-    }
-    else {
-        $window.FindName('ExplanationText').Text = 'The new version supports only a machine-scoped installation for all users. Windows will request administrator privileges through User Account Control (UAC).'
-        $window.FindName('ApproveButton').Content = 'Install with administrator privileges'
-    }
+    # The dialog always runs as the user: the migration needs a UAC consent.
+    $window.FindName('ExplanationText').Text = 'The new version supports only a machine-scoped installation for all users. Windows will request administrator privileges through User Account Control (UAC).'
+    $window.FindName('ApproveButton').Content = 'Install with administrator privileges'
 
     $window.FindName('ApproveButton').Add_Click({ $script:WauMigrationApproved = $true; $window.DialogResult = $true })
     $window.FindName('CancelButton').Add_Click({ $script:WauMigrationApproved = $false; $window.DialogResult = $false })
@@ -662,6 +666,100 @@ function Set-WauPromptReminder {
 function Clear-WauPromptReminder {
     param([Parameter(Mandatory = $true)][string]$UserSid, [string]$Path = $Script:WauReminderRegPath)
     Remove-ItemProperty -LiteralPath $Path -Name $UserSid -ErrorAction SilentlyContinue
+}
+
+# A user-to-machine migration from the update prompt needs a UAC consent. The
+# elevated helper records it below HKLM, which standard users cannot write, and
+# SYSTEM consumes it once. A user-supplied inventory alone never installs anything
+# machine-wide.
+$Script:WauMigrationApprovalPath = 'HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate\ApprovedMigrations'
+$Script:WauApprovalIdPattern = '^[A-Za-z0-9][A-Za-z0-9._+\-]{0,255}$'
+$Script:WauApprovalVersionPattern = '^[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}$'
+
+function Request-WauMigrationApproval {
+    param($App)
+    if ([string]$App.Id -notmatch $Script:WauApprovalIdPattern -or
+        [string]$App.AvailableVersion -notmatch $Script:WauApprovalVersionPattern) { return $false }
+    $helper = Join-Path $Script:WorkingDir 'WAU-ApproveMigration.ps1'
+    $powershell = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+    try {
+        $process = Start-Process -FilePath $powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop `
+            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$helper`" -Id $($App.Id) -Version $($App.AvailableVersion)"
+        return $process.ExitCode -eq 0
+    }
+    catch { return $false }  # UAC cancelled or elevation not available
+}
+
+function Use-WauMigrationApproval {
+    param($App, [string]$Path = $Script:WauMigrationApprovalPath, [int]$MaxAgeHours = 2)
+    $value = [string](Get-ItemProperty -LiteralPath $Path -Name $App.Id -ErrorAction SilentlyContinue).($App.Id)
+    # One approval, one migration attempt.
+    Remove-ItemProperty -LiteralPath $Path -Name $App.Id -ErrorAction SilentlyContinue
+    $version, $stamp = $value -split '\|', 2
+    $at = [datetime]::MinValue
+    return [bool]($version -and $version -eq [string]$App.AvailableVersion -and
+        [datetime]::TryParse([string]$stamp, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::RoundtripKind, [ref]$at) -and
+        ([datetime]::UtcNow - $at.ToUniversalTime()) -lt [TimeSpan]::FromHours($MaxAgeHours) -and
+        $at.ToUniversalTime() -le [datetime]::UtcNow.AddMinutes(5))
+}
+
+# Deletes a request folder as SYSTEM. Its response subfolder is user-writable,
+# so it may hold junctions or symbolic links: remove the link itself, never
+# anything behind it.
+function Remove-WauRequestDirectory {
+    param([string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return }
+    try {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            if ($item.PSIsContainer) { [IO.Directory]::Delete($item.FullName) } else { [IO.File]::Delete($item.FullName) }
+        }
+        elseif ($item.PSIsContainer) {
+            Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue |
+                ForEach-Object { Remove-WauRequestDirectory -Path $_.FullName }
+            [IO.Directory]::Delete($item.FullName)
+        }
+        else { [IO.File]::Delete($item.FullName) }
+    }
+    catch { Write-ToLog "Could not remove $($item.FullName): $_" 'Yellow' }
+}
+
+# SYSTEM and Administrators own the directory. The user can read it and write
+# only to its response subfolder.
+function New-WauUserRequestDirectory {
+    param([string]$Path, [string]$UserSid)
+    New-Item -ItemType Directory -Path $Path -Force -ErrorAction Stop | Out-Null
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @('S-1-5-18','S-1-5-32-544', $UserSid)) {
+        $rights = if ($sid -eq $UserSid) { 'ReadAndExecute' } else { 'FullControl' }
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid), $rights, 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+    $responseDir = New-Item -ItemType Directory -Path (Join-Path $Path 'response') -ErrorAction Stop
+    $responseAcl = Get-Acl -LiteralPath $responseDir.FullName
+    $responseAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($UserSid), 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    Set-Acl -LiteralPath $responseDir.FullName -AclObject $responseAcl -ErrorAction Stop
+    return $responseDir
+}
+
+# The update prompt runs as the user. SYSTEM publishes what it offers in a
+# protected prompt folder; the user can only answer in its response subfolder.
+$Script:WauPromptRoot = 'config\prompts'
+
+function Get-WauPromptAnswer {
+    param($Response, $Pending)
+    # Only keys that SYSTEM offered and marked updatable count; everything else
+    # in the user's answer is ignored. App data always comes from the offer.
+    $offered = @($Pending.Apps | Where-Object { $_.CanUpdate -eq $true })
+    $keys = @($Response.Keys | ForEach-Object { [string]$_ })
+    $migrations = @($Response.Migrations | ForEach-Object { [string]$_ })
+    [pscustomobject]@{
+        Action     = if ($Response.Action -in @('UpdateNow', 'Remind')) { [string]$Response.Action } else { '' }
+        Apps       = @($offered | Where-Object { [string]$_.Key -in $keys })
+        Migrations = @($offered | Where-Object { [string]$_.Key -in $migrations -and $_.Scope -eq 'user' } | ForEach-Object { [string]$_.Key })
+    }
 }
 
 function Select-WauApprovedUpdates {
@@ -808,21 +906,10 @@ function Invoke-WauUserOperation {
     # current one. No request can outlive the 3 h task limit.
     Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
         Where-Object { $_.CreationTimeUtc -lt [datetime]::UtcNow.AddHours(-4) } |
-        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+        ForEach-Object { Remove-WauRequestDirectory -Path $_.FullName }
     $directory = Join-Path $root $requestId
-    New-Item -ItemType Directory -Path $directory -Force -ErrorAction Stop | Out-Null
     try {
-        $acl = New-Object Security.AccessControl.DirectorySecurity
-        $acl.SetAccessRuleProtection($true, $false)
-        foreach ($sid in @('S-1-5-18','S-1-5-32-544', $UserSid)) {
-            $rights = if ($sid -eq $UserSid) { 'ReadAndExecute' } else { 'FullControl' }
-            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid), $rights, 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
-        }
-        Set-Acl -LiteralPath $directory -AclObject $acl -ErrorAction Stop
-        $responseDir = New-Item -ItemType Directory -Path (Join-Path $directory 'response') -ErrorAction Stop
-        $responseAcl = Get-Acl -LiteralPath $responseDir.FullName
-        $responseAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($UserSid), 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
-        Set-Acl -LiteralPath $responseDir.FullName -AclObject $responseAcl -ErrorAction Stop
+        $responseDir = New-WauUserRequestDirectory -Path $directory -UserSid $UserSid
         Write-WauAtomicJson (Join-Path $directory 'request.json') ([pscustomobject]@{
             RequestId=$requestId; UserSid=$UserSid; Operation=$Operation; Source=$Script:WingetSourceCustom; Apps=@($Apps)
             ExpiresUtc=[datetime]::UtcNow.AddSeconds($TimeoutSeconds).ToString('o')
@@ -853,14 +940,13 @@ function Invoke-WauUserOperation {
     }
     finally {
         if ($directory -and $directory.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
-            Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-WauRequestDirectory -Path $directory
         }
     }
 }
 
 # Runs one scope request (Scan/Plan/Verify/Update) in the requesting user's
-# context and returns its apps; shared by WAU-UserWorker.ps1 and the pending
-# operation handler below.
+# context and returns its apps; called by the pending operation handler below.
 function Invoke-WauUserRequest {
     param([Parameter(Mandatory = $true)]$Request)
     if ($request.Operation -eq 'Scan') {

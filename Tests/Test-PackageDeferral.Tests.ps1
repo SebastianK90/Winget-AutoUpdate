@@ -149,6 +149,42 @@ Describe 'Test-PackageDeferral' {
             Should -Invoke Get-WingetPackageReleaseDate -Times 0
         }
 
+        It 'ignores a shared entry dated in the future and looks the date up' {
+            @{ Id = 'Vendor.App'; Version = '2.0.0'; ReleaseDateUtc = [DateTime]::UtcNow.AddDays(30).ToString('o') } |
+                ConvertTo-Json | Set-Content (Join-Path $Shared 'Vendor.App#2.0.0.json')
+
+            Test-PackageDeferral -App $App -Config $Config -WorkingDir $WorkDir | Should -BeTrue
+            Should -Invoke Get-WingetPackageReleaseDate -Times 1 -Exactly
+        }
+
+        It 'ignores a shared entry for another package version' {
+            @{ Id = 'Other.App'; Version = '2.0.0'; ReleaseDateUtc = [DateTime]::UtcNow.AddDays(-1).ToString('o') } |
+                ConvertTo-Json | Set-Content (Join-Path $Shared 'Vendor.App#2.0.0.json')
+
+            Test-PackageDeferral -App $App -Config $Config -WorkingDir $WorkDir | Out-Null
+            Should -Invoke Get-WingetPackageReleaseDate -Times 1 -Exactly
+        }
+
+        It 'never defers longer than from when this client first saw the version' {
+            New-Item -ItemType Directory -Path (Join-Path $WorkDir 'cache') -Force | Out-Null
+            @{ 'Vendor.App' = @{ '2.0.0' = @{ FirstSeenUtc = [DateTime]::UtcNow.AddDays(-10).ToString('o') } } } |
+                ConvertTo-Json -Depth 5 | Set-Content (Join-Path $WorkDir 'cache/deferral_cache.json')
+            @{ Id = 'Vendor.App'; Version = '2.0.0'; ReleaseDateUtc = [DateTime]::UtcNow.AddDays(-1).ToString('o') } |
+                ConvertTo-Json | Set-Content (Join-Path $Shared 'Vendor.App#2.0.0.json')
+
+            Test-PackageDeferral -App $App -Config $Config -WorkingDir $WorkDir | Should -BeFalse
+            Should -Invoke Get-WingetPackageReleaseDate -Times 0
+        }
+
+        It 'records when it first saw a version taken from the shared cache' {
+            @{ Id = 'Vendor.App'; Version = '2.0.0'; ReleaseDateUtc = [DateTime]::UtcNow.AddDays(-1).ToString('o') } |
+                ConvertTo-Json | Set-Content (Join-Path $Shared 'Vendor.App#2.0.0.json')
+
+            Test-PackageDeferral -App $App -Config $Config -WorkingDir $WorkDir | Out-Null
+            $cache = Get-Content (Join-Path $WorkDir 'cache/deferral_cache.json') -Raw | ConvertFrom-Json
+            $cache.'Vendor.App'.'2.0.0'.FirstSeenUtc | Should -Not -BeNullOrEmpty
+        }
+
         It 'publishes a lookup result to the shared cache' {
             Test-PackageDeferral -App $App -Config $Config -WorkingDir $WorkDir | Out-Null
 
