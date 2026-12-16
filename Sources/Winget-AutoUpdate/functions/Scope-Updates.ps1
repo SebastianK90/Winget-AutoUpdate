@@ -859,7 +859,7 @@ function Invoke-WauUserOperation {
 }
 
 # Runs one scope request (Scan/Plan/Verify/Update) in the requesting user's
-# context and returns its apps; shared by WAU-UserWorker.ps1 and the pending
+# context and returns its apps; used by the pending
 # operation handler below.
 function Invoke-WauUserRequest {
     param([Parameter(Mandatory = $true)]$Request)
