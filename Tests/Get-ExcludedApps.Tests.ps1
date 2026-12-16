@@ -2,6 +2,7 @@ BeforeAll {
     $functions = Join-Path $PSScriptRoot '../Sources/Winget-AutoUpdate/functions'
     . (Join-Path $functions 'Write-ToLog.ps1')
     . (Join-Path $functions 'Get-ExcludedApps.ps1')
+    . (Join-Path $functions 'Read-WauListFile.ps1')
 
     $script:GPOPath = 'HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate\BlackList'
     $script:CurrentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -101,6 +102,14 @@ Describe 'Get-ExcludedApps' {
 
             $app = [pscustomobject]@{ Id = 'Some.App'; Scope = 'user'; UserSid = $CurrentSid }
             Get-ExcludedApps -App $app | Should -Be @('Shared.One', 'Profile.One')
+        }
+
+        It 'ignores oversized user-writable lists' {
+            Set-SharedList ('x' * 70KB)
+            Set-ProfileList $MyProfile 'Profile.One'
+
+            $app = [pscustomobject]@{ Id = 'Some.App'; Scope = 'user'; UserSid = $CurrentSid }
+            Get-ExcludedApps -App $app | Should -Be @('Profile.One')
         }
 
         It 'does not apply the current profile to another user''s app' {

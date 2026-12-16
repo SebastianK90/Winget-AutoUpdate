@@ -155,7 +155,9 @@
     "WIXUI",
     "wtsapi",
     "wuauserv",
-    "WZDNCRFJ"
+    "WZDNCRFJ",
+    "IMPORTFROMMSIFOLDER",
+    "MSIFOLDER"
   ],
   "ignorePaths": [
     ".github/*",

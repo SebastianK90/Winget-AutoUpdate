@@ -45,6 +45,7 @@ WAU supports **Mix & Match** exclusions: if multiple sources are present, they a
   This requires no administrator privileges. These entries apply only to that user's own user-scoped apps, also when the SYSTEM task updates them; they never affect machine-scoped apps or other users.
 - **Default Fallback**: If no custom exclusions exist across GPO, machine, or user files, WAU automatically falls back to `config\default_excluded_apps.txt`.
 - Empty lines and lines starting with `#` are treated as comments and ignored.
+- The user-writable files (ProgramData and profile) are ignored when larger than 64 KB.
 - It is not recommended to edit `config\default_excluded_apps.txt` directly as it may be overwritten on WAU app updates.
 
 #### AllowList
@@ -56,7 +57,7 @@ You can update only pre-selected apps by enabling allowlist mode.
 
 If allowlist mode is enabled, WAU reads `included_apps.txt` and ignores `excluded_apps.txt`. Otherwise, WAU ignores `included_apps.txt`.
 
-List and Mods folder content will be copied to WAU install location:  
+With `IMPORTFROMMSIFOLDER=1`, a list and a `Mods` folder placed next to `WAU.msi` will be copied to WAU install location (see [IMPORTFROMMSIFOLDER](#importfrommsifolder)):  
 <img width="474" height="308" alt="423074783-a37837b0-b61e-4ce7-b23c-fd8661585e40" src="https://github.com/user-attachments/assets/323fc50c-2400-4fa2-937d-83a0f0c2392d" />
 
 
@@ -126,8 +127,11 @@ Default value NO. Set `RUN_WAU=YES` to run WAU just after installation.
 ### DISABLEWAUAUTOUPDATE
 Default value 1 (self-update off). Set `DISABLEWAUAUTOUPDATE=0` to let WAU update itself from GitHub releases. The value is not carried over from an earlier installation: pass it with every install or upgrade, or use the GPO setting.
 
+### IMPORTFROMMSIFOLDER
+Default value 0. Set `IMPORTFROMMSIFOLDER=1` to copy `excluded_apps.txt`/`included_apps.txt` and a `Mods` folder from the folder that contains `WAU.msi` into the WAU install location (an `included_apps.txt` enables the allowlist). Mods run as SYSTEM, so only use it when that folder is not writable by standard users (not a user's Downloads folder). Without it, the MSI ignores files next to it.
+
 ### USEWHITELIST
-Set `USEWHITELIST=1` to force WAU to use WhiteList. During installation, if a whitelist is provided, this setting is automatically set to 1.
+Set `USEWHITELIST=1` to force WAU to use WhiteList. During installation with `IMPORTFROMMSIFOLDER=1`, if a whitelist is provided, this setting is automatically set to 1.
 
 ### LISTPATH
 Get Black/White List from external Path (**HTTPS URL/UNC/Local/GPO**) - download/copy to Winget-AutoUpdate installation location if external list is newer.<br>
@@ -268,6 +272,7 @@ Default value 2. Number of days to wait before re-displaying the deadline prompt
 
 ### INSTALLDIR
 Specify Winget-AutoUpdate installation location. Default: `C:\Program Files\Winget-AutoUpdate` (Recommended to leave default).
+Scripts in this folder run as SYSTEM. If you choose another location, its parent folder must not be writable by standard users (for example not `C:\` directly or a folder under `C:\Users`), or a user could place files there while WAU installs.
 
 ### Deploy with Intune
 You can use [Winget-Install](https://github.com/Romanitho/Winget-AutoUpdate/blob/main/Sources/Winget-AutoUpdate/Winget-Install.ps1) to deploy the package (this example with an override of parameters):

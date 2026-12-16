@@ -59,6 +59,8 @@
                 <FileSearch Id="CheckWhitelistFile" Name="included_apps.txt" />
             </DirectorySearch>
         </Property>
+        <!-- Lists and a Mods folder next to the MSI are imported only on request: that folder may be user-writable. -->
+        <Property Id="IMPORTFROMMSIFOLDER" Secure="yes" />
         <Property Id="B_W_LIST_PATH" Secure="yes" />
         <Property Id="LISTPATH" Secure="yes" />
         <Property Id="LISTPATH_VALUE">
@@ -288,10 +290,10 @@
         <SetProperty Action="SetUPDATESATLOGON_0" Id="UPDATESATLOGON" After="AppSearch" Value="0" Condition="(NOT UPDATESATLOGON) AND (UPDATESATLOGON_REG &lt;&gt; &quot;#1&quot;)" />
         <SetProperty Action="SetUPDATESATLOGON_1" Id="UPDATESATLOGON" After="AppSearch" Value="1" Condition="(NOT UPDATESATLOGON) AND (UPDATESATLOGON_REG = &quot;#1&quot;)" />
         <SetProperty Id="UPDATESATLOGON_CHECKED" After="AppSearch" Value="1" Condition="UPDATESATLOGON_REG = &quot;#1&quot;" />
-        <SetProperty Action="SetLIST_PATHBlackList" Id="B_W_LIST_PATH" After="AppSearch" Value="[BLACKLIST_PATH]" Condition="BLACKLIST_PATH" />
-        <SetProperty Action="SetLIST_PATHWhiteList" Id="B_W_LIST_PATH" After="SetLIST_PATHBlackList" Value="[WHITELIST_PATH]" Condition="WHITELIST_PATH" />
-        <SetProperty Action="SetUSEWHITELIST_0" Id="USEWHITELIST" After="SetLIST_PATHWhiteList" Value="0" Condition="BLACKLIST_PATH OR USEWHITELIST = &quot;#0&quot;" />
-        <SetProperty Action="SetUSEWHITELIST_1" Id="USEWHITELIST" After="SetUSEWHITELIST_0" Value="1" Condition="WHITELIST_PATH OR USEWHITELIST = &quot;#1&quot;" />
+        <SetProperty Action="SetLIST_PATHBlackList" Id="B_W_LIST_PATH" After="AppSearch" Value="[BLACKLIST_PATH]" Condition="BLACKLIST_PATH AND IMPORTFROMMSIFOLDER = &quot;1&quot;" />
+        <SetProperty Action="SetLIST_PATHWhiteList" Id="B_W_LIST_PATH" After="SetLIST_PATHBlackList" Value="[WHITELIST_PATH]" Condition="WHITELIST_PATH AND IMPORTFROMMSIFOLDER = &quot;1&quot;" />
+        <SetProperty Action="SetUSEWHITELIST_0" Id="USEWHITELIST" After="SetLIST_PATHWhiteList" Value="0" Condition="(BLACKLIST_PATH AND IMPORTFROMMSIFOLDER = &quot;1&quot;) OR USEWHITELIST = &quot;#0&quot;" />
+        <SetProperty Action="SetUSEWHITELIST_1" Id="USEWHITELIST" After="SetUSEWHITELIST_0" Value="1" Condition="(WHITELIST_PATH AND IMPORTFROMMSIFOLDER = &quot;1&quot;) OR USEWHITELIST = &quot;#1&quot;" />
         <SetProperty Id="LISTPATH_VALUE" After="AppSearch" Value="[LISTPATH]" Condition="LISTPATH" />
         <SetProperty Id="MODSPATH_VALUE" After="AppSearch" Value="[MODSPATH]" Condition="MODSPATH" />
         <SetProperty Action="MigrateLegacyAzureSecret" Id="AZUREBLOBURL_VALUE" After="AppSearch" Value="[LEGACY_AZUREBLOBURL_VALUE]" Condition="NOT AZUREBLOBURL_VALUE AND LEGACY_AZUREBLOBURL_VALUE" />
@@ -313,7 +315,8 @@
         <SetProperty Id="COMPANYNAME_VALUE" After="AppSearch" Value="[COMPANYNAME]" Condition="COMPANYNAME" />
         <SetProperty Id="REMINDERINTERVALDAYS_VALUE" After="AppSearch" Value="#[REMINDERINTERVALDAYS]" Condition="REMINDERINTERVALDAYS" />
         <SetProperty Id="REMINDERINTERVALHOURS_VALUE" After="AppSearch" Value="#[REMINDERINTERVALHOURS]" Condition="REMINDERINTERVALHOURS" />
-        <SetProperty Id="CA_PowerShell_Install" Before="CA_PowerShell_Install" Sequence="execute" Value="&quot;[POWERSHELLEXE]&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]config\WAU-MSI_Actions.ps1&quot; &quot;[B_W_LIST_PATH]&quot; -InstallPath &quot;[INSTALLDIR]\&quot; -CurrentDir &quot;[CURRENTDIRECTORY]&quot;" />
+        <SetProperty Id="CA_PowerShell_Install" Before="CA_PowerShell_Install" Sequence="execute" Value="&quot;[POWERSHELLEXE]&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]config\WAU-MSI_Actions.ps1&quot; &quot;[B_W_LIST_PATH]&quot; -InstallPath &quot;[INSTALLDIR]\&quot; -CurrentDir &quot;[MSIFOLDER_IMPORT]&quot;" />
+        <SetProperty Id="MSIFOLDER_IMPORT" After="AppSearch" Value="[CURRENTDIRECTORY]" Condition="IMPORTFROMMSIFOLDER = &quot;1&quot;" />
         <SetProperty Id="CA_PowerShell_Uninstall" Before="CA_PowerShell_Uninstall" Sequence="execute" Value="&quot;[POWERSHELLEXE]&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]config\WAU-MSI_Actions.ps1&quot; &quot;[B_W_LIST_PATH]&quot; -InstallPath &quot;[INSTALLDIR]\&quot; -Upgrade &quot;#[UPGRADINGPRODUCTCODE]&quot; -Uninstall" />
 
         <!-- Custom Actions -->

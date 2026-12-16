@@ -4,6 +4,7 @@ BeforeAll {
     . (Join-Path $functions 'Scope-Updates.ps1')
     . (Join-Path $functions 'Get-WingetOutdatedApps.ps1')
     . (Join-Path $functions 'Get-ExcludedApps.ps1')
+    . (Join-Path $functions 'Read-WauListFile.ps1')
     . (Join-Path $functions 'Test-PackageDeferral.ps1')
     . (Join-Path $functions 'Set-UpdateDeadline.ps1')
     . (Join-Path $functions 'Get-UpdateDeadlines.ps1')
@@ -120,5 +121,21 @@ Describe 'Invoke-WauDeadlineCycle after a scope migration' {
         Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
         Should -Invoke Set-UpdateDeadline -Times 1 -Exactly
         Should -Invoke Set-UpdateDeadline -Times 1 -ParameterFilter { $App.Key -eq 'm' }
+    }
+
+    It 'installs an overdue machine update before it asks for the user inventory' {
+        $script:app = [pscustomobject]@{ Id = 'Demo.App'; Name = 'Demo'; Version = '1.0'; AvailableVersion = '2.0'; Scope = 'machine'; UserSid = ''; Source = 'winget'; Key = 'm' }
+        $script:Order = [Collections.Generic.List[string]]::new()
+        Mock Set-WauScopePlan { $App | Add-Member NoteProperty InstallerSupport 'Supported' -Force }
+        Mock Get-UpdateDeadlines { [pscustomobject]@{ AppId = 'm'; Scope = 'machine'; Deadline = (Get-Date).AddDays(-1) } }
+        Mock Get-WauInteractiveUser { 'S-1-5-21-1-2-3-1001' }
+        Mock Invoke-WauUserOperation { $script:Order.Add('scan'); @() }
+        Mock Update-App { $script:Order.Add('update'); $Script:InstallOK++ }
+        Mock Start-UpdatePromptTask {}
+        $Script:InstallOK = 0
+        Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
+        $script:Order -join ',' | Should -Be 'update,scan'
+        Should -Invoke Remove-WauUpdateDeadline -Times 1 -ParameterFilter { $App.Key -eq 'm' }
+        Should -Invoke Start-UpdatePromptTask -Times 0
     }
 }

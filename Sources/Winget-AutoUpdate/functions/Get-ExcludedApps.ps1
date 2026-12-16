@@ -25,14 +25,11 @@ function Get-ExcludedApps {
     $AppIDs = New-Object System.Collections.Generic.List[string]
     $hasCustomExclusions = $false
 
-    # Helper scriptblock to read and clean text files (ignores empty lines and '#' comments)
+    # Users can write the ProgramData and profile lists; SYSTEM reads them for
+    # every user app, so an oversized file must not stall the run.
     $GetValidFileEntries = {
-        param([string]$FilePath)
-        if (Test-Path -LiteralPath $FilePath) {
-            Get-Content -LiteralPath $FilePath -ErrorAction SilentlyContinue |
-                ForEach-Object { $_.Trim() } |
-                Where-Object { $_ -and -not $_.StartsWith("#") }
-        }
+        param([string]$FilePath, [long]$MaxBytes = 0)
+        Read-WauListFile -Path $FilePath -MaxBytes $MaxBytes
     }
 
     # File tiers to read, in order: path + log label
@@ -59,13 +56,13 @@ function Get-ExcludedApps {
     }
 
     # 2. Machine Admin File (Program Files / WorkingDir)
-    $files.Add(@([System.IO.Path]::Combine($WorkingDir, 'excluded_apps.txt'), 'machine admin'))
+    $files.Add(@([System.IO.Path]::Combine($WorkingDir, 'excluded_apps.txt'), 'machine admin', 0))
 
     # 3./4. User tiers: only for user-scoped apps, and only that user's own profile.
     if ($App -and $App.Scope -eq 'user') {
         # 3. Machine Shared User File (ProgramData - writable by standard users)
         if ($env:ProgramData) {
-            $files.Add(@([System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'excluded_apps.txt'), 'shared user'))
+            $files.Add(@([System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'excluded_apps.txt'), 'shared user', 64KB))
         }
 
         # 4. Profile of the app's owner (%LocalAppData%\Winget-AutoUpdate\excluded_apps.txt or %USERPROFILE%\excluded_apps.txt)
@@ -86,12 +83,12 @@ function Get-ExcludedApps {
             $profileDir = (Get-ItemProperty -LiteralPath $profileKey -Name ProfileImagePath -ErrorAction SilentlyContinue).ProfileImagePath
             if ($profileDir) { $localAppData = [System.IO.Path]::Combine($profileDir, 'AppData', 'Local') }
         }
-        if ($localAppData) { $files.Add(@([System.IO.Path]::Combine($localAppData, 'Winget-AutoUpdate', 'excluded_apps.txt'), 'user profile')) }
-        if ($profileDir) { $files.Add(@([System.IO.Path]::Combine($profileDir, 'excluded_apps.txt'), 'user profile')) }
+        if ($localAppData) { $files.Add(@([System.IO.Path]::Combine($localAppData, 'Winget-AutoUpdate', 'excluded_apps.txt'), 'user profile', 64KB)) }
+        if ($profileDir) { $files.Add(@([System.IO.Path]::Combine($profileDir, 'excluded_apps.txt'), 'user profile', 64KB)) }
     }
 
     foreach ($file in $files) {
-        $entries = & $GetValidFileEntries $file[0]
+        $entries = & $GetValidFileEntries $file[0] $file[2]
         if ($entries) {
             Write-ToLog "-> Successfully loaded $($file[1]) excluded apps list: $($file[0])"
             foreach ($entry in $entries) {
