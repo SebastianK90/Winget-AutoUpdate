@@ -593,7 +593,7 @@ namespace Wau.Native {
     $reader = New-Object System.Xml.XmlNodeReader $xaml
     $window = [Windows.Markup.XamlReader]::Load($reader)
     if ([string]::IsNullOrWhiteSpace($DisplayName)) { $DisplayName = Get-WauCleanAppName $App.Name $App.Version }
-    $window.FindName('PackageText').Text = "$DisplayName $($App.AvailableVersion) can no longer be updated as a user-scoped installation."
+    $window.FindName('PackageText').Text = "$DisplayName $($App.AvailableVersion) (WinGet Id: $($App.Id)) can no longer be updated as a user-scoped installation."
     $window.FindName('WarningText').Text = 'The existing user-scoped installation and personal data will not be removed automatically. Depending on the application, both installations may remain installed.'
 
     # The dialog always runs as the user: the migration needs a UAC consent.
@@ -743,8 +743,8 @@ function New-WauUserRequestDirectory {
     $responsePath = Join-Path $Path 'result.json'
     New-Item -ItemType File -Path $responsePath -ErrorAction Stop | Out-Null
     $responseAcl = Get-Acl -LiteralPath $responsePath
-    # Write = data, append, attributes, extended attributes; never Delete or WriteDAC.
-    $responseAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($UserSid), 'Write', 'Allow'))
+    # Data only: no attributes (read-only would block SYSTEM's delete), no Delete, no WriteDAC.
+    $responseAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($UserSid), 'WriteData', 'Allow'))
     Set-Acl -LiteralPath $responsePath -AclObject $responseAcl -ErrorAction Stop
     return $responsePath
 }
@@ -753,7 +753,11 @@ function New-WauUserRequestDirectory {
 function Write-WauResponseJson {
     param([string]$Path, $Value)
     $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 8))
-    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    # FileAccess.Write would also request WriteAttributes, which the user does not have.
+    # shortcut: the rights overload exists only in Windows PowerShell 5.1 (WAU's runtime); pwsh (tests) uses FileAccess.
+    $stream = if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        [IO.FileStream]::new($Path, [IO.FileMode]::Open, [Security.AccessControl.FileSystemRights]::WriteData, [IO.FileShare]::Read, 4096, [IO.FileOptions]::None)
+    } else { [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::Read) }
     try { $stream.SetLength(0); $stream.Write($bytes, 0, $bytes.Length) }
     finally { $stream.Dispose() }
 }

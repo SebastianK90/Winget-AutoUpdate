@@ -210,7 +210,8 @@ foreach ($app in @($pendingData.Apps)) {
     $row.IsSelected       = ($hoursLeft -le 0 -and $row.CanUpdate -and -not $app.RequiresScopeMigration)
     $row.Id               = $app.Id
     $row.Key              = $app.Key
-    $row.ScopeDisplay     = if ($app.Scope -eq 'user') { 'User' } else { 'Machine' }
+    # The name of a user-scoped app comes from the user's inventory; the WinGet Id is what gets installed.
+    $row.ScopeDisplay     = "$($app.Id) | " + $(if ($app.Scope -eq 'user') { 'User' } else { 'Machine' })
     if ($app.RequiresScopeMigration) { $row.ScopeDisplay += ' -> Machine (consent required)' }
     if ($app.BlockReason) { $row.ScopeDisplay += " | $($app.BlockReason)" }
     if ($app.Version -eq 'Unknown') { $row.ScopeDisplay += ' | installed version unknown' }
