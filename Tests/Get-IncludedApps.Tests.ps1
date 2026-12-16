@@ -2,6 +2,7 @@ BeforeAll {
     $functions = Join-Path $PSScriptRoot '../Sources/Winget-AutoUpdate/functions'
     . (Join-Path $functions 'Write-ToLog.ps1')
     . (Join-Path $functions 'Get-IncludedApps.ps1')
+    . (Join-Path $functions 'Read-WauListFile.ps1')
     $script:GPOPath = 'HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate\WhiteList'
 }
 
@@ -31,6 +32,11 @@ Describe 'Get-IncludedApps' {
 
     It 'never uses the ProgramData list without an app' {
         @(Get-IncludedApps).Count | Should -Be 0
+    }
+
+    It 'ignores an oversized ProgramData list' {
+        Set-Content "$env:ProgramData\Winget-AutoUpdate\included_apps.txt" ('x' * 70KB)
+        @(Get-IncludedApps -App ([pscustomobject]@{ Scope = 'user' })).Count | Should -Be 0
     }
 
     It 'prefers the admin file in the WAU folder' {

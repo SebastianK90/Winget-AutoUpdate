@@ -38,9 +38,64 @@ function Get-WauMigrationBlockReason {
 # a forged inventory must not starve the machine updates of the 3 h task limit.
 $Script:WauMaxUserInventory = 300
 
+# Plans one app: block reason, scope plan and deadline. Returns $false when the
+# app needs nothing further in this cycle (excluded, or already machine-wide).
+function Set-WauDeadlinePlan {
+    param($App, [int]$DeadlineHours)
+    $app | Add-Member NoteProperty BlockReason (Get-WauBlockReason $app) -Force
+    $app | Add-Member NoteProperty CanUpdate ([string]::IsNullOrEmpty($app.BlockReason)) -Force
+    $app | Add-Member NoteProperty IsDeferred ($app.BlockReason -like 'Deferred by policy*') -Force
+    if ($app.BlockReason -in @('Excluded by policy/list', 'Not in allowlist')) {
+        Remove-WauUpdateDeadline -App $app
+        Write-ToLog "$($app.Name): $($app.BlockReason); existing deadline removed" 'Gray'
+        return $false
+    }
+    $null = Set-WauScopePlan -App $app -Source $app.Source
+    if ($app.RequiresScopeMigration -and -not $app.BlockReason) {
+        $app.BlockReason = Get-WauMigrationBlockReason $app
+        $app.CanUpdate = [string]::IsNullOrEmpty($app.BlockReason)
+    }
+    if ($app.RequiresScopeMigration -and (Test-WauMachineInstalled -App $app -Source $app.Source)) {
+        Remove-WauUpdateDeadline -App $app
+        Write-ToLog "$($app.Name): already installed machine-wide; leftover user installation is not offered for migration" 'Gray'
+        return $false
+    }
+    if ($app.InstallerSupport -eq 'Unavailable' -and -not $app.RequiresScopeMigration) {
+        if (-not $app.IsDeferred) { $app.BlockReason = 'No compatible installer for existing scope' }
+        $app.CanUpdate = $false
+    }
+    # While deferred by policy, the deadline clock starts only when the deferral ends.
+    $deferEnd = $null
+    $parsedEnd = [datetime]::MinValue
+    if ($app.IsDeferred -and $app.DeferUntil -and
+        [datetime]::TryParseExact([string]$app.DeferUntil, 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsedEnd)) {
+        $deferEnd = $parsedEnd
+    }
+    Set-UpdateDeadline -App $app -DeadlineHours $DeadlineHours -StartAfter $deferEnd
+    return $true
+}
+
 function Invoke-WauDeadlineCycle {
     param([int]$DeadlineHours, [int]$ReminderIntervalHours)
-    $apps = @(Get-WingetOutdatedApps -src $Script:WingetSourceCustom -Scope machine)
+    # Machine apps are planned and overdue ones installed before the user
+    # inventory is read: nothing a user supplies can delay or block them.
+    $machineApps = @(Get-WingetOutdatedApps -src $Script:WingetSourceCustom -Scope machine)
+    $done = @()
+    foreach ($app in $machineApps) { if (-not (Set-WauDeadlinePlan -App $app -DeadlineHours $DeadlineHours)) { $done += $app.Key } }
+    $machineDeadlines = @(Get-UpdateDeadlines)
+    foreach ($app in $machineApps) {
+        if ($app.Key -in $done -or -not $app.CanUpdate -or $app.Version -eq 'Unknown') { continue }
+        $entry = $machineDeadlines | Where-Object { $_.AppId -eq $app.Key } | Select-Object -First 1
+        if (-not $entry -or $entry.Deadline -ge (Get-Date)) { continue }
+        $before = $Script:InstallOK
+        Update-App $app -src $app.Source
+        if ($Script:InstallOK -gt $before) {
+            Remove-WauUpdateDeadline -App $app
+            $done += $app.Key
+        }
+    }
+
+    $apps = @()
     $userSid = Get-WauInteractiveUser
     $inventoryComplete = $true
     if ($userSid) {
@@ -65,43 +120,11 @@ function Invoke-WauDeadlineCycle {
     }
     # Retain scope/SID identity even when a package exists twice.
     $apps = @($apps | Sort-Object Key -Unique)
-    Write-ToLog "Deadline cycle: $($apps.Count) update(s) available" 'Gray'
-    Convert-WauDeadlineRegistryLayout -Apps $apps
-    $migrated = @()
-    foreach ($app in $apps) {
-        $app | Add-Member NoteProperty BlockReason (Get-WauBlockReason $app) -Force
-        $app | Add-Member NoteProperty CanUpdate ([string]::IsNullOrEmpty($app.BlockReason)) -Force
-        $app | Add-Member NoteProperty IsDeferred ($app.BlockReason -like 'Deferred by policy*') -Force
-        if ($app.BlockReason -in @('Excluded by policy/list', 'Not in allowlist')) {
-            Remove-WauUpdateDeadline -App $app
-            Write-ToLog "$($app.Name): $($app.BlockReason); existing deadline removed" 'Gray'
-            continue
-        }
-        $null = Set-WauScopePlan -App $app -Source $app.Source
-        if ($app.RequiresScopeMigration -and -not $app.BlockReason) {
-            $app.BlockReason = Get-WauMigrationBlockReason $app
-            $app.CanUpdate = [string]::IsNullOrEmpty($app.BlockReason)
-        }
-        if ($app.RequiresScopeMigration -and (Test-WauMachineInstalled -App $app -Source $app.Source)) {
-            Remove-WauUpdateDeadline -App $app
-            $migrated += $app.Key
-            Write-ToLog "$($app.Name): already installed machine-wide; leftover user installation is not offered for migration" 'Gray'
-            continue
-        }
-        if ($app.InstallerSupport -eq 'Unavailable' -and -not $app.RequiresScopeMigration) {
-            if (-not $app.IsDeferred) { $app.BlockReason = 'No compatible installer for existing scope' }
-            $app.CanUpdate = $false
-        }
-        # While deferred by policy, the deadline clock starts only when the deferral ends.
-        $deferEnd = $null
-        $parsedEnd = [datetime]::MinValue
-        if ($app.IsDeferred -and $app.DeferUntil -and
-            [datetime]::TryParseExact([string]$app.DeferUntil, 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsedEnd)) {
-            $deferEnd = $parsedEnd
-        }
-        Set-UpdateDeadline -App $app -DeadlineHours $DeadlineHours -StartAfter $deferEnd
-    }
-    $apps = @($apps | Where-Object { $_.Key -notin $migrated })
+    Write-ToLog "Deadline cycle: $($machineApps.Count) machine and $($apps.Count) user update(s) available" 'Gray'
+    Convert-WauDeadlineRegistryLayout -Apps (@($machineApps) + @($apps))
+    foreach ($app in $apps) { if (-not (Set-WauDeadlinePlan -App $app -DeadlineHours $DeadlineHours)) { $done += $app.Key } }
+    # A failed overdue machine update stays in the list and is offered in the prompt.
+    $apps = @(@($machineApps) + @($apps) | Where-Object { $_.Key -notin $done })
     # Do not purge another user's deadlines or treat a failed scan as an empty scan.
     $deadlines = @(Get-UpdateDeadlines)
     foreach ($entry in $deadlines) {
@@ -117,15 +140,8 @@ function Invoke-WauDeadlineCycle {
         if (-not $entry) { continue }
         $isOverdue = $entry.Deadline -lt (Get-Date)
         if ($app.CanUpdate -and $app.Version -ne 'Unknown' -and $isOverdue) {
-            if ($app.Scope -eq 'machine') {
-                $before = $Script:InstallOK
-                Update-App $app -src $app.Source
-                if ($Script:InstallOK -gt $before) {
-                    Remove-WauUpdateDeadline -App $app
-                    continue
-                }
-            }
-            elseif ($app.Scope -eq 'user' -and $userSid -and $app.UserSid -eq $userSid -and
+            # Overdue machine updates were already attempted above.
+            if ($app.Scope -eq 'user' -and $userSid -and $app.UserSid -eq $userSid -and
                     -not $app.RequiresScopeMigration) {
                 # User-scoped WinGet packages must be updated with the owning user's
                 # token. Queue them for the fixed user-context worker instead of

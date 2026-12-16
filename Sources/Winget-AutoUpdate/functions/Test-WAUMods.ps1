@@ -52,7 +52,7 @@ function Test-WAUMods {
     # Handle legacy exit code behavior first (backward compatibility)
     if ($ModsExitCode -eq 1) {
         Write-ToLog "Legacy exit code 1 detected - Re-running WAU"
-        Start-Process powershell -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$WorkingDir\Winget-Upgrade.ps1`""
+        Start-Process powershell -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$WorkingDir\Winget-Upgrade.ps1`""
         Exit
     }
 
@@ -75,7 +75,7 @@ function Test-WAUMods {
                 switch ($ModsResult.Action) {
                     "Rerun" {
                         Write-ToLog "Mods requested a WAU re-run"
-                        Start-Process powershell -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$WorkingDir\Winget-Upgrade.ps1`""
+                        Start-Process powershell -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$WorkingDir\Winget-Upgrade.ps1`""
                         $exitCode = if ($ModsResult.ExitCode) { [int]$ModsResult.ExitCode } else { 0 }
                         Exit $exitCode
                     }
