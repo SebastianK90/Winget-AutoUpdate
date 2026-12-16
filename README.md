@@ -8,7 +8,9 @@
 
 This project uses the Winget tool to daily update apps (with system context) and notify users when updates are available and installed.
 
-This is a fork of [Romanitho/Winget-AutoUpdate](https://github.com/Romanitho/Winget-AutoUpdate) (based on 2.12). WAU 3.0 adds update deadlines with an update prompt for the logged-on user, reminders, package deferrals with an optional shared cache, a consent-based move of user-scoped apps to a machine-wide installation, and a set of security hardenings. Releases of this fork are published as **pre-releases**.
+This is a fork of [Romanitho/Winget-AutoUpdate](https://github.com/Romanitho/Winget-AutoUpdate) (based on 2.12).
+WAU 3.0 adds update deadlines with an update prompt for the logged-on user, reminders, package deferrals with an optional shared cache, a consent-based move of user-scoped apps to a machine-wide installation, and a set of security hardenings.
+Releases of this fork are published as **pre-releases**.
 
 ![image](https://user-images.githubusercontent.com/96626929/150645599-9460def4-0818-4fe9-819c-dd7081ff8447.png)
 
@@ -108,11 +110,18 @@ With `UPDATEDEADLINEHOURS` (or the legacy `UPDATEDEADLINEDAYS`) greater than 0, 
 Deadlines are stored in UTC under `HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate\UpdateDeadlines\<WinGet ID>\<Source>\machine` or `...\user\<SID>`. Setting the deadline back to 0 removes these entries.
 
 ### Moving user-scoped apps to a machine-wide installation
-Some packages are no longer offered for user scope by WinGet (for example an app that was user-only before and is now machine-only). For such apps the update prompt offers to reinstall the app for all users. The dialog shows the WinGet Id of the app, and the move only happens after a one-time UAC consent in the user's session (standard users need administrator credentials). The approval is valid for that app and version only and is used up by the SYSTEM task `WAU\Winget-AutoUpdate-UpdateNow`. Without consent, or if the user declines, the app stays as it is. Apps that are already installed machine-wide keep being updated by SYSTEM without any UAC prompt.
+Some packages are no longer offered for user scope by WinGet (for example an app that was user-only before and is now machine-only).
+For such apps the update prompt offers to reinstall the app for all users.
+The dialog shows the WinGet Id of the app, and the move only happens after a one-time UAC consent in the user's session (standard users need administrator credentials).
+The approval is valid for that app and version only and is used up by the SYSTEM task `WAU\Winget-AutoUpdate-UpdateNow`.
+Without consent, or if the user declines, the app stays as it is.
+Apps that are already installed machine-wide keep being updated by SYSTEM without any UAC prompt.
 
 ### Security hardening
 
-- The update prompt runs as the logged-on user (task `WAU\Winget-AutoUpdate-UpdatePrompt`), never as SYSTEM, and does not use ServiceUI. SYSTEM publishes the pending updates in a folder only that user can read; the user's answer can only select apps SYSTEM offered there, and the SYSTEM task `Winget-AutoUpdate-UpdateNow` carries it out. Without the prompt task (file-only deployments) no update GUI is shown.
+- The update prompt runs as the logged-on user (task `WAU\Winget-AutoUpdate-UpdatePrompt`), never as SYSTEM, and does not use ServiceUI.
+  SYSTEM publishes the pending updates in a folder only that user can read; the user's answer can only select apps SYSTEM offered there, and the SYSTEM task `Winget-AutoUpdate-UpdateNow` carries it out.
+  Without the prompt task (file-only deployments) no update GUI is shown.
 - Moving a user-scoped app to a machine-wide installation requires a one-time UAC consent (see above). Once migrated, SYSTEM updates the app like any other machine app.
 - Data that comes back from the user context (app inventory, update results) is treated as untrusted: it can only describe that user's own apps, is limited to 300 entries and can never trigger a machine-wide installation on its own.
 - User-writable app lists (`%ProgramData%` and the user profile) only affect user-scoped apps and are ignored when larger than 64 KB.
@@ -127,7 +136,10 @@ By default, scripts and components will be placed in "Program Files" location (i
 Same process as new installation.
 
 ### Automatic Update
-WAU self-update is **disabled by default** (`DISABLEWAUAUTOUPDATE=1`). When enabled with `DISABLEWAUAUTOUPDATE=0` or the GPO setting, WAU updates itself from the releases of this fork (https://github.com/SebastianK90/Winget-AutoUpdate/releases), only after checking the SHA-256 digest of `WAU.msi`. Because all releases of this fork are pre-releases, self-update only finds them with `UPDATEPRERELEASE=1` (or the matching GPO setting). An update does not overwrite the configuration, app lists or mods.
+WAU self-update is **disabled by default** (`DISABLEWAUAUTOUPDATE=1`). When enabled with `DISABLEWAUAUTOUPDATE=0` or the GPO setting, WAU updates itself from the [releases of this fork](https://github.com/SebastianK90/Winget-AutoUpdate/releases),
+only after checking the SHA-256 digest of `WAU.msi`.
+Because all releases of this fork are pre-releases, self-update only finds them with `UPDATEPRERELEASE=1` (or the matching GPO setting). An update keeps the configuration, app lists and mods.
+Exception: the self-update setting itself is not carried over by an MSI upgrade. A self-update therefore switches self-update off again unless it is enabled by GPO; to keep it on without GPO, use the GPO setting or pass `DISABLEWAUAUTOUPDATE=0` with every manual install.
 
 ## Advanced installation
 **Mainly for admins or advanced user installation.**<br>
@@ -367,14 +379,14 @@ Use **AppID**`-arguments.txt` to pass **winget parameters** (not installer argum
 - **Best solution:** Use locale-specific package IDs in `included_apps.txt` (e.g., `Mozilla.Firefox.sv-SE` instead of `Mozilla.Firefox`)
 - **Alternative:** Create `{AppID}-arguments.txt` with `--locale` parameter to force language on every upgrade
 
-> Example for language control ([#1073](https://github.com/Romanitho/Winget-AutoUpdate/issues/1073)):<br>
+> Example for language control ([upstream #1073](https://github.com/Romanitho/Winget-AutoUpdate/issues/1073)):<br>
 **Mozilla.Firefox-arguments.txt** with the content `--locale pl`<br>
 *This prevents Firefox from reverting to English after WAU upgrades.*<br>
 *Better solution: Use `Mozilla.Firefox.pl` in included_apps.txt instead of `Mozilla.Firefox`.*
 
 <!-- separate example quotes -->
 
-> Example for dependency issues ([#1075](https://github.com/Romanitho/Winget-AutoUpdate/issues/1075)):<br>
+> Example for dependency issues ([upstream #1075](https://github.com/Romanitho/Winget-AutoUpdate/issues/1075)):<br>
 **Cloudflare.Warp-arguments.txt** with the content `--skip-dependencies`
 
 <!-- separate example quotes -->
@@ -388,7 +400,7 @@ Use **AppID**`-arguments.txt` to pass **winget parameters** (not installer argum
 - `--skip-dependencies` - Skip dependency installations when they conflict
 - `--architecture <arch>` - Force architecture (`x86`, `x64`, `arm64`)
 - `--version <version>` - Pin to specific version
-  - WAU pins the target version to the specified `--version` value (Fixes [#1125](https://github.com/Romanitho/Winget-AutoUpdate/issues/1125))
+  - WAU pins the target version to the specified `--version` value (Fixes [upstream #1125](https://github.com/Romanitho/Winget-AutoUpdate/issues/1125))
 - `--ignore-security-hash` - Bypass hash verification
 - `--ignore-local-archive-malware-scan` - Skip AV scanning
 
@@ -409,7 +421,7 @@ See [_AppID-arguments-template.txt](Sources/Winget-AutoUpdate/mods/_AppID-argume
 
 
 ## Known issues
-* As reported by [soredake](https://github.com/soredake), Powershell from MsStore is not supported with WAU in system context. See <https://github.com/Romanitho/Winget-AutoUpdate/issues/113>
+* As reported by [soredake](https://github.com/soredake), Powershell from MsStore is not supported with WAU in system context. See [upstream issue #113](https://github.com/Romanitho/Winget-AutoUpdate/issues/113)
 
 ## Development
 - **Build:** `Build-MSI.ps1` builds `WAU.msi` with WiX v5 and packages the ADMX templates (for example `.\Build-MSI.ps1 -Version 3.0.7`).
