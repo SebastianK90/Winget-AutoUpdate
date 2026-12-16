@@ -37,13 +37,10 @@ function Get-IncludedApps {
             ForEach-Object { $_.Trim() } |
             Where-Object { $_ -and -not $_.StartsWith("#") }
     }
-    elseif ($App -and $App.Scope -eq 'user' -and $ProgramDataFile -and (Test-Path -LiteralPath $ProgramDataFile -PathType Leaf) -and
-            (Get-Item -LiteralPath $ProgramDataFile -Force).Length -le 64KB) {
+    elseif ($App -and $App.Scope -eq 'user' -and $ProgramDataFile -and (Test-Path -LiteralPath $ProgramDataFile -PathType Leaf)) {
         # User-writable: an oversized file is ignored so it cannot stall SYSTEM.
-        Write-ToLog "-> Successfully loaded shared included apps list: $ProgramDataFile"
-        $AppIDs = (Get-Content -LiteralPath $ProgramDataFile -ErrorAction SilentlyContinue) |
-            ForEach-Object { $_.Trim() } |
-            Where-Object { $_ -and -not $_.StartsWith("#") }
+        $AppIDs = Read-WauListFile -Path $ProgramDataFile -MaxBytes 64KB
+        if ($AppIDs) { Write-ToLog "-> Successfully loaded shared included apps list: $ProgramDataFile" }
     }
 
     return @($AppIDs | Where-Object { $_ } | Select-Object -Unique)

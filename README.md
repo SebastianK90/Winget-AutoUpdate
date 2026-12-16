@@ -272,6 +272,7 @@ Default value 2. Number of days to wait before re-displaying the deadline prompt
 
 ### INSTALLDIR
 Specify Winget-AutoUpdate installation location. Default: `C:\Program Files\Winget-AutoUpdate` (Recommended to leave default).
+Scripts in this folder run as SYSTEM. If you choose another location, its parent folder must not be writable by standard users (for example not `C:\` directly or a folder under `C:\Users`), or a user could place files there while WAU installs.
 
 ### Deploy with Intune
 You can use [Winget-Install](https://github.com/Romanitho/Winget-AutoUpdate/blob/main/Sources/Winget-AutoUpdate/Winget-Install.ps1) to deploy the package (this example with an override of parameters):

@@ -25,20 +25,11 @@ function Get-ExcludedApps {
     $AppIDs = New-Object System.Collections.Generic.List[string]
     $hasCustomExclusions = $false
 
-    # Helper scriptblock to read and clean text files (ignores empty lines and '#' comments)
     # Users can write the ProgramData and profile lists; SYSTEM reads them for
     # every user app, so an oversized file must not stall the run.
     $GetValidFileEntries = {
         param([string]$FilePath, [long]$MaxBytes = 0)
-        if (Test-Path -LiteralPath $FilePath -PathType Leaf) {
-            if ($MaxBytes -and (Get-Item -LiteralPath $FilePath -Force).Length -gt $MaxBytes) {
-                Write-ToLog "-> Ignored list larger than $MaxBytes bytes: $FilePath" 'Yellow'
-                return
-            }
-            Get-Content -LiteralPath $FilePath -ErrorAction SilentlyContinue |
-                ForEach-Object { $_.Trim() } |
-                Where-Object { $_ -and -not $_.StartsWith("#") }
-        }
+        Read-WauListFile -Path $FilePath -MaxBytes $MaxBytes
     }
 
     # File tiers to read, in order: path + log label

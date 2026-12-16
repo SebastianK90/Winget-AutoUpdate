@@ -2,6 +2,7 @@ BeforeAll {
     $functions = Join-Path $PSScriptRoot '../Sources/Winget-AutoUpdate/functions'
     . (Join-Path $functions 'Write-ToLog.ps1')
     . (Join-Path $functions 'Get-IncludedApps.ps1')
+    . (Join-Path $functions 'Read-WauListFile.ps1')
     $script:GPOPath = 'HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate\WhiteList'
 }
 

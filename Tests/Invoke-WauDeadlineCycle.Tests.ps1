@@ -4,6 +4,7 @@ BeforeAll {
     . (Join-Path $functions 'Scope-Updates.ps1')
     . (Join-Path $functions 'Get-WingetOutdatedApps.ps1')
     . (Join-Path $functions 'Get-ExcludedApps.ps1')
+    . (Join-Path $functions 'Read-WauListFile.ps1')
     . (Join-Path $functions 'Test-PackageDeferral.ps1')
     . (Join-Path $functions 'Set-UpdateDeadline.ps1')
     . (Join-Path $functions 'Get-UpdateDeadlines.ps1')
