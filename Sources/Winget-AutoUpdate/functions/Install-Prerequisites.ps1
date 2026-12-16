@@ -17,9 +17,37 @@
     Downloads installers from Microsoft's official sources.
     Falls back to Store update if WinGet installation fails.
 #>
+# SYSTEM's TEMP is C:\Windows\Temp, where standard users can create files and
+# replace a download before it runs. Downloads go to a fresh, unguessable folder
+# that only SYSTEM and Administrators can access.
+function New-WauPrivateDirectory {
+    $path = Join-Path $env:TEMP ('WAU_' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $path -ErrorAction Stop | Out-Null
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    Set-Acl -LiteralPath $path -AclObject $acl -ErrorAction Stop
+    return $path
+}
+
+# Only run an executable that carries a valid Microsoft Authenticode signature.
+function Assert-WauMicrosoftSignature ([string]$Path) {
+    $signature = Get-AuthenticodeSignature -FilePath $Path
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+        throw "Invalid or non-Microsoft signature on $Path ($($signature.Status))"
+    }
+}
+
 function Install-Prerequisites {
 
+    $downloadDir = $null
     try {
+
+        Write-ToLog "Checking prerequisites..." "Yellow"
+        $downloadDir = New-WauPrivateDirectory
 
         Write-ToLog "Checking prerequisites..." "Yellow"
 
@@ -65,9 +93,10 @@ function Install-Prerequisites {
             try {
                 Write-ToLog "Installing VC++ Redistributable ($osArch)..."
                 $VCRedistUrl = "https://aka.ms/vc14/VC_redist.$osArch.exe"
-                $installer = "$env:TEMP\VC_redist.$osArch.exe"
+                $installer = "$downloadDir\VC_redist.$osArch.exe"
 
                 Invoke-WebRequest $VCRedistUrl -OutFile $installer -UseBasicParsing
+                Assert-WauMicrosoftSignature $installer
                 Start-Process -FilePath $installer -ArgumentList "/quiet /norestart" -Wait
                 Write-ToLog "VC++ $osArch installed successfully." "Green"
             }
@@ -89,7 +118,7 @@ function Install-Prerequisites {
 
                 # Download VCLibs package
                 $VCLibsUrl = "https://aka.ms/Microsoft.VCLibs.$osArch.14.00.Desktop.appx"
-                $VCLibsFile = "$env:TEMP\Microsoft.VCLibs.$osArch.14.00.Desktop.appx"
+                $VCLibsFile = "$downloadDir\Microsoft.VCLibs.$osArch.14.00.Desktop.appx"
                 Write-ToLog "-> Downloading Microsoft.VCLibs.140.00.UWPDesktop..."
                 Invoke-WebRequest -Uri $VCLibsUrl -OutFile $VCLibsFile -UseBasicParsing
 
@@ -113,7 +142,7 @@ function Install-Prerequisites {
 
                 # Download UI.Xaml package
                 $UIXamlUrl = "https://github.com/microsoft/microsoft-ui-xaml/releases/download/v2.8.6/Microsoft.UI.Xaml.2.8.$osArch.appx"
-                $UIXamlFile = "$env:TEMP\Microsoft.UI.Xaml.2.8.$osArch.appx"
+                $UIXamlFile = "$downloadDir\Microsoft.UI.Xaml.2.8.$osArch.appx"
                 Write-ToLog "-> Downloading Microsoft.UI.Xaml.2.8..."
                 Invoke-WebRequest -Uri $UIXamlUrl -OutFile $UIXamlFile -UseBasicParsing
 
@@ -169,7 +198,7 @@ function Install-Prerequisites {
                 # Download WinGet MSIXBundle
                 Write-ToLog "-> Downloading WinGet MSIXBundle for App Installer..."
                 $WinGetURL = "https://github.com/microsoft/winget-cli/releases/download/v$WinGetAvailableVersion/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
-                $WingetInstaller = "$env:TEMP\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
+                $WingetInstaller = "$downloadDir\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
                 Invoke-WebRequest -Uri $WinGetURL -OutFile $WingetInstaller -UseBasicParsing
 
                 # Download the framework packages this release depends on (e.g. Microsoft.WindowsAppRuntime.1.8).
@@ -177,8 +206,8 @@ function Install-Prerequisites {
                 # interactive user ("winget.exe: The system cannot access the file") while SYSTEM still works.
                 Write-ToLog "-> Downloading WinGet dependencies..."
                 $DepsURL = "https://github.com/microsoft/winget-cli/releases/download/v$WinGetAvailableVersion/DesktopAppInstaller_Dependencies.zip"
-                $DepsZip = "$env:TEMP\DesktopAppInstaller_Dependencies.zip"
-                $DepsDir = "$env:TEMP\DesktopAppInstaller_Dependencies"
+                $DepsZip = "$downloadDir\DesktopAppInstaller_Dependencies.zip"
+                $DepsDir = "$downloadDir\DesktopAppInstaller_Dependencies"
                 Remove-Item -Path $DepsDir -Recurse -Force -ErrorAction SilentlyContinue
                 Invoke-WebRequest -Uri $DepsURL -OutFile $DepsZip -UseBasicParsing
                 Expand-Archive -Path $DepsZip -DestinationPath $DepsDir -Force
@@ -218,6 +247,9 @@ function Install-Prerequisites {
     }
     catch {
         Write-ToLog "Prerequisites check failed" "Red"
+    }
+    finally {
+        if ($downloadDir) { Remove-Item -LiteralPath $downloadDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
 }
