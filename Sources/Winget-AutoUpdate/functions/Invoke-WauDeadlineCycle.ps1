@@ -23,8 +23,15 @@ function Get-WauBlockReason {
 # policies apply, not the user exemptions (BypassListForUsers, ProgramData lists).
 function Get-WauMigrationBlockReason {
     param($App)
-    Get-WauBlockReason ([pscustomobject]@{ Id = $App.Id; Name = $App.Name; Version = $App.Version
-        AvailableVersion = $App.AvailableVersion; Source = $App.Source; Scope = 'machine' })
+    $machineApp = [pscustomobject]@{
+        Id               = $App.Id
+        Name             = $App.Name
+        Version          = $App.Version
+        AvailableVersion = $App.AvailableVersion
+        Source           = $App.Source
+        Scope            = 'machine'
+    }
+    Get-WauBlockReason $machineApp
 }
 
 # Every user inventory entry costs WinGet calls and a registry entry as SYSTEM;
