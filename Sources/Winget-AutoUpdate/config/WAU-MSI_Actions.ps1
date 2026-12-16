@@ -204,7 +204,7 @@ function Install-WingetAutoUpdate {
 
 # Deletes Path and everything below it. A reparse point (junction, symbolic
 # link or any other tag) is removed itself, never anything behind it.
-# Windows PowerShell 5.1's Remove-Item -Recurse follows junctions.
+# Remove-Item -Recurse has followed junctions in some PowerShell versions.
 function Remove-WauTree {
     param([string]$Path)
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue

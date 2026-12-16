@@ -11,8 +11,7 @@
         <MediaTemplate EmbedCab="yes" />
 
         <!-- Upgrade handling -->
-        <!-- afterInstallInitialize: CA_RemoveLegacyRequests must run before the old version's uninstall. -->
-        <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+        <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
 
         <!-- MSI Properties Config -->
         <Property Id="ARPCOMMENTS" Value="$(var.Comment)" />
@@ -62,9 +61,6 @@
         </Property>
         <!-- Lists and a Mods folder next to the MSI are imported only on request: that folder may be user-writable. -->
         <Property Id="IMPORTFROMMSIFOLDER" Secure="yes" />
-        <Property Id="OLD_INSTALLDIR">
-            <RegistrySearch Id="SearchOldInstallDir" Type="directory" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="InstallLocation" />
-        </Property>
         <Property Id="B_W_LIST_PATH" Secure="yes" />
         <Property Id="LISTPATH" Secure="yes" />
         <Property Id="LISTPATH_VALUE">
@@ -321,21 +317,15 @@
         <SetProperty Id="REMINDERINTERVALHOURS_VALUE" After="AppSearch" Value="#[REMINDERINTERVALHOURS]" Condition="REMINDERINTERVALHOURS" />
         <SetProperty Id="CA_PowerShell_Install" Before="CA_PowerShell_Install" Sequence="execute" Value="&quot;[POWERSHELLEXE]&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]config\WAU-MSI_Actions.ps1&quot; &quot;[B_W_LIST_PATH]&quot; -InstallPath &quot;[INSTALLDIR]\&quot; -CurrentDir &quot;[MSIFOLDER_IMPORT]&quot;" />
         <SetProperty Id="MSIFOLDER_IMPORT" After="AppSearch" Value="[CURRENTDIRECTORY]" Condition="IMPORTFROMMSIFOLDER = &quot;1&quot;" />
-        <!-- WAU 3.0.0-3.0.4 let users place junctions below these folders, and their uninstall
-             deletes config with Remove-Item -Recurse, which follows junctions. rd /s removes
-             the links themselves; it runs before RemoveExistingProducts. -->
-        <SetProperty Id="CA_RemoveLegacyRequests" Before="CA_RemoveLegacyRequests" Sequence="execute" Value="&quot;[System64Folder]cmd.exe&quot; /d /c rd /s /q &quot;[OLD_INSTALLDIR]config\prompts&quot; &amp; rd /s /q &quot;[OLD_INSTALLDIR]config\scope-requests&quot;" Condition="OLD_INSTALLDIR" />
         <SetProperty Id="CA_PowerShell_Uninstall" Before="CA_PowerShell_Uninstall" Sequence="execute" Value="&quot;[POWERSHELLEXE]&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]config\WAU-MSI_Actions.ps1&quot; &quot;[B_W_LIST_PATH]&quot; -InstallPath &quot;[INSTALLDIR]\&quot; -Upgrade &quot;#[UPGRADINGPRODUCTCODE]&quot; -Uninstall" />
 
         <!-- Custom Actions -->
         <CustomAction Id="StartWAU" Impersonate="yes" ExeCommand="conhost.exe --headless schtasks /run /tn WAU\Winget-AutoUpdate" Directory="INSTALLDIR" Return="ignore" />
         <CustomAction Id="CA_PowerShell_Install" DllEntry="WixQuietExec" Execute="deferred" Return="check" Impersonate="no" BinaryRef="Wix4UtilCA_X64" />
-        <CustomAction Id="CA_RemoveLegacyRequests" DllEntry="WixQuietExec" Execute="deferred" Return="ignore" Impersonate="no" BinaryRef="Wix4UtilCA_X64" />
         <CustomAction Id="CA_PowerShell_Uninstall" DllEntry="WixQuietExec" Execute="deferred" Return="ignore" Impersonate="no" BinaryRef="Wix4UtilCA_X64" />
         <InstallExecuteSequence>
             <Custom Action="StartWAU" After="InstallFinalize" Condition="RUN_WAU=&quot;YES&quot;" />
             <Custom Action="CA_PowerShell_Install" Before="InstallFinalize" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
-            <Custom Action="CA_RemoveLegacyRequests" Before="RemoveExistingProducts" Condition="WIX_UPGRADE_DETECTED AND OLD_INSTALLDIR" />
             <Custom Action="CA_PowerShell_Uninstall" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
         </InstallExecuteSequence>
 
