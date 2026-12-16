@@ -102,4 +102,23 @@ Describe 'Invoke-WauDeadlineCycle after a scope migration' {
         Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
         Should -Invoke Set-UpdateDeadline -Times 1
     }
+
+    It 'applies the machine exclusion list to a migration even when users bypass the lists' {
+        $Script:WAUConfig.WAU_BypassListForUsers = 1
+        Mock Test-WauMachineInstalled { $false }
+        Mock Get-ExcludedApps { if ($App.Scope -eq 'machine') { 'Plezy.App' } }
+        Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
+        Should -Invoke Set-UpdateDeadline -Times 1 -ParameterFilter { $App.CanUpdate -eq $false -and $App.BlockReason -eq 'Excluded by policy/list' }
+    }
+
+    It 'treats an oversized user inventory as incomplete and keeps the machine apps' {
+        $script:app = [pscustomobject]@{ Id = 'Demo.App'; Name = 'Demo'; Version = '1.0'; AvailableVersion = '2.0'; Scope = 'machine'; UserSid = ''; Source = 'winget'; Key = 'm' }
+        Mock Test-WauMachineInstalled { $false }
+        Mock Get-WauInteractiveUser { 'S-1-5-21-1-2-3-1001' }
+        Mock Invoke-WauUserOperation { 1..301 | ForEach-Object { [pscustomobject]@{ Id = "Fake.App$_"; Name = 'x'; Version = '1'; AvailableVersion = '2' } } }
+        Mock Start-UpdatePromptTask {}
+        Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
+        Should -Invoke Set-UpdateDeadline -Times 1 -Exactly
+        Should -Invoke Set-UpdateDeadline -Times 1 -ParameterFilter { $App.Key -eq 'm' }
+    }
 }

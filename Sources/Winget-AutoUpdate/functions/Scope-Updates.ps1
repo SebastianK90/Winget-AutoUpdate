@@ -679,12 +679,13 @@ $Script:WauApprovalVersionPattern = '^[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}$'
 function Request-WauMigrationApproval {
     param($App)
     if ([string]$App.Id -notmatch $Script:WauApprovalIdPattern -or
-        [string]$App.AvailableVersion -notmatch $Script:WauApprovalVersionPattern) { return $false }
+        [string]$App.AvailableVersion -notmatch $Script:WauApprovalVersionPattern -or
+        [string]$App.UserSid -notmatch '^S-1-(?:5-21|12-1)-\d+-\d+-\d+-\d+$') { return $false }
     $helper = Join-Path $Script:WorkingDir 'WAU-ApproveMigration.ps1'
     $powershell = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
     try {
         $process = Start-Process -FilePath $powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop `
-            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$helper`" -Id $($App.Id) -Version $($App.AvailableVersion)"
+            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$helper`" -Id $($App.Id) -Version $($App.AvailableVersion) -UserSid $($App.UserSid)"
         return $process.ExitCode -eq 0
     }
     catch { return $false }  # UAC cancelled or elevation not available
@@ -695,9 +696,10 @@ function Use-WauMigrationApproval {
     $value = [string](Get-ItemProperty -LiteralPath $Path -Name $App.Id -ErrorAction SilentlyContinue).($App.Id)
     # One approval, one migration attempt.
     Remove-ItemProperty -LiteralPath $Path -Name $App.Id -ErrorAction SilentlyContinue
-    $version, $stamp = $value -split '\|', 2
+    $version, $stamp, $sid = $value -split '\|', 3
     $at = [datetime]::MinValue
     return [bool]($version -and $version -eq [string]$App.AvailableVersion -and
+        $sid -and $sid -eq [string]$App.UserSid -and
         [datetime]::TryParse([string]$stamp, [Globalization.CultureInfo]::InvariantCulture,
             [Globalization.DateTimeStyles]::RoundtripKind, [ref]$at) -and
         ([datetime]::UtcNow - $at.ToUniversalTime()) -lt [TimeSpan]::FromHours($MaxAgeHours) -and
@@ -725,8 +727,9 @@ function Remove-WauRequestDirectory {
     catch { Write-ToLog "Could not remove $($item.FullName): $_" 'Yellow' }
 }
 
-# SYSTEM and Administrators own the directory. The user can read it and write
-# only to its response subfolder.
+# SYSTEM and Administrators own the directory. The user can read it and may
+# only write the content of the empty result.json that SYSTEM creates: no user
+# can add, rename or delete an entry, so no junction or link can appear in it.
 function New-WauUserRequestDirectory {
     param([string]$Path, [string]$UserSid)
     New-Item -ItemType Directory -Path $Path -Force -ErrorAction Stop | Out-Null
@@ -737,11 +740,36 @@ function New-WauUserRequestDirectory {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid), $rights, 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
     }
     Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
-    $responseDir = New-Item -ItemType Directory -Path (Join-Path $Path 'response') -ErrorAction Stop
-    $responseAcl = Get-Acl -LiteralPath $responseDir.FullName
-    $responseAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($UserSid), 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
-    Set-Acl -LiteralPath $responseDir.FullName -AclObject $responseAcl -ErrorAction Stop
-    return $responseDir
+    $responsePath = Join-Path $Path 'result.json'
+    New-Item -ItemType File -Path $responsePath -ErrorAction Stop | Out-Null
+    $responseAcl = Get-Acl -LiteralPath $responsePath
+    # Write = data, append, attributes, extended attributes; never Delete or WriteDAC.
+    $responseAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($UserSid), 'Write', 'Allow'))
+    Set-Acl -LiteralPath $responsePath -AclObject $responseAcl -ErrorAction Stop
+    return $responsePath
+}
+
+# The user writes its answer in place: it cannot create files in the folder.
+function Write-WauResponseJson {
+    param([string]$Path, $Value)
+    $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 8))
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    try { $stream.SetLength(0); $stream.Write($bytes, 0, $bytes.Length) }
+    finally { $stream.Dispose() }
+}
+
+# Returns the parsed answer, or $null while none (or only part of one) is written.
+function Read-WauResponseJson {
+    param([string]$Path, [int]$MaxBytes = 4MB)
+    foreach ($attempt in 1..2) {
+        $file = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        if (-not $file -or $file.Length -eq 0) { return $null }
+        if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point in user response.' }
+        if ($file.Length -gt $MaxBytes) { throw 'Oversized user response.' }
+        try { return Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+        catch { if ($attempt -eq 1) { Start-Sleep -Seconds 2 } }
+    }
+    return $null
 }
 
 # The update prompt runs as the user. SYSTEM publishes what it offers in a
@@ -909,7 +937,7 @@ function Invoke-WauUserOperation {
         ForEach-Object { Remove-WauRequestDirectory -Path $_.FullName }
     $directory = Join-Path $root $requestId
     try {
-        $responseDir = New-WauUserRequestDirectory -Path $directory -UserSid $UserSid
+        $responsePath = New-WauUserRequestDirectory -Path $directory -UserSid $UserSid
         Write-WauAtomicJson (Join-Path $directory 'request.json') ([pscustomobject]@{
             RequestId=$requestId; UserSid=$UserSid; Operation=$Operation; Source=$Script:WingetSourceCustom; Apps=@($Apps)
             ExpiresUtc=[datetime]::UtcNow.AddSeconds($TimeoutSeconds).ToString('o')
@@ -925,12 +953,10 @@ function Invoke-WauUserOperation {
         if ($userTask.State -eq 'Running') { throw 'The fixed WAU user task is still busy.' }
 
         Start-ScheduledTask -InputObject $userTask -ErrorAction Stop
-        $responsePath = Join-Path $responseDir.FullName 'result.json'
         $watch = [Diagnostics.Stopwatch]::StartNew()
         while ($watch.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
-            if (Test-Path -LiteralPath $responsePath) {
-                if ((Get-Item -LiteralPath $responsePath).Length -gt 4MB) { throw 'Oversized user response.' }
-                $response = Get-Content -LiteralPath $responsePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+            $response = Read-WauResponseJson -Path $responsePath
+            if ($response) {
                 if ($response.RequestId -ne $requestId -or $response.UserSid -ne $UserSid -or $response.Success -ne $true) { throw "User operation failed: $($response.Error)" }
                 return @($response.Apps)
             }
@@ -1011,8 +1037,10 @@ function Invoke-WauPendingUserOperation {
     $root = Join-Path $Script:WorkingDir 'config\scope-requests'
     foreach ($directory in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTime)) {
         $requestPath = Join-Path $directory.FullName 'request.json'
-        $responsePath = Join-Path $directory.FullName 'response\result.json'
-        if (-not (Test-Path -LiteralPath $requestPath) -or (Test-Path -LiteralPath $responsePath)) { continue }
+        $responsePath = Join-Path $directory.FullName 'result.json'
+        # Only requests of this version have the empty, user-writable result.json.
+        $answered = Get-Item -LiteralPath $responsePath -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path -LiteralPath $requestPath) -or -not $answered -or $answered.Length -gt 0) { continue }
         $response = [pscustomobject]@{RequestId=$directory.Name;UserSid=$sid;Success=$false;Apps=@();Error=''}
         try {
             $request = Get-Content -LiteralPath $requestPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
@@ -1028,7 +1056,7 @@ function Invoke-WauPendingUserOperation {
             $response.Error = $_.Exception.Message
             Write-ToLog "User operation failed: $($response.Error)" 'Red'
         }
-        Write-WauAtomicJson -Path $responsePath -Value $response
+        Write-WauResponseJson -Path $responsePath -Value $response
         return $true
     }
     return $false
