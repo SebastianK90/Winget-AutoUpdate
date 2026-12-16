@@ -107,7 +107,10 @@ function Get-WauPromptAnswers {
             if ($pending.Config.PromptId -ne $directory.Name -or $response.PromptId -ne $directory.Name -or
                 $response.UserSid -ne $pending.Config.UserSid) { throw 'Prompt answer does not match its prompt.' }
             if ([datetime]::UtcNow - [datetime]::Parse($pending.Config.CreatedUtc).ToUniversalTime() -gt [TimeSpan]::FromHours(24)) { throw 'Prompt expired.' }
-            [pscustomobject]@{ Pending = $pending; Answer = (Get-WauPromptAnswer -Response $response -Pending $pending) }
+            $answer = Get-WauPromptAnswer -Response $response -Pending $pending
+            $ignored = @($response.Keys).Count - $answer.Apps.Count
+            if ($ignored -gt 0) { Write-ToLog "Prompt answer $($directory.Name): $ignored key(s) that were not offered ignored." 'Yellow' }
+            [pscustomobject]@{ Pending = $pending; Answer = $answer }
         }
         catch { Write-ToLog "Prompt answer $($directory.Name) ignored: $_" 'Yellow' }
         finally { Remove-WauRequestDirectory -Path $directory.FullName }

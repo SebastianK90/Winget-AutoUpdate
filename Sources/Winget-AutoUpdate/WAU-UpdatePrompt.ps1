@@ -1156,6 +1156,11 @@ $window.ShowDialog() | Out-Null
 # UAC approval.
 function Send-WauPromptAnswer {
     param([string]$Action, [string[]]$Keys = @(), [string[]]$Migrations = @())
+    if (-not (Test-Path -LiteralPath (Join-Path $promptDir 'response'))) {
+        # A newer WAU run replaced this list or it was already answered.
+        [System.Windows.MessageBox]::Show('This update list is out of date. Winget Auto Update will show a current one at its next run.', 'WAU') | Out-Null
+        return
+    }
     Write-WauAtomicJson (Join-Path $promptDir 'response\result.json') ([pscustomobject]@{
         PromptId = $pendingData.Config.PromptId; UserSid = $currentSid; Action = $Action
         Keys = @($Keys); Migrations = @($Migrations)

@@ -406,6 +406,18 @@ function Get-WauInstallerSupport {
 # fails with UPDATE_INSTALL_TECHNOLOGY_MISMATCH when another installer type
 # (e.g. portable) declares the scope. Installers that declare any scope are
 # never returned, so the caller cannot land in the wrong scope.
+# True when the package is installed machine-wide in any version. After a
+# user-to-machine migration the old user copy stays behind; SYSTEM updates the
+# machine copy, so the user copy must not be offered for migration again.
+function Test-WauMachineInstalled {
+    param($App, [string]$Source)
+    $result = Invoke-WauWingetList -Arguments @('--id', $App.Id, '--exact', '--source', $Source, '--scope', 'machine')
+    if ($result.ExitCode -ne 0) { return $false }
+    $installed = if ($result.Details) { @(ConvertFrom-WauWingetDetails $result.Output -Source $Source) }
+                 else { @(ConvertFrom-WauWingetTable $result.Output) }
+    return [bool]($installed | Where-Object { $_.Id -eq $App.Id })
+}
+
 function Get-WauScopelessInstallerType {
     param($App, [string]$Source)
     foreach ($type in @('inno', 'exe', 'nullsoft', 'burn')) {
