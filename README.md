@@ -138,7 +138,8 @@ Same process as new installation.
 ### Automatic Update
 WAU self-update is **disabled by default** (`DISABLEWAUAUTOUPDATE=1`). When enabled with `DISABLEWAUAUTOUPDATE=0` or the GPO setting, WAU updates itself from the [releases of this fork](https://github.com/SebastianK90/Winget-AutoUpdate/releases),
 only after checking the SHA-256 digest of `WAU.msi`.
-Because all releases of this fork are pre-releases, self-update only finds them with `UPDATEPRERELEASE=1` (or the matching GPO setting). An update does not overwrite the configuration, app lists or mods.
+Because all releases of this fork are pre-releases, self-update only finds them with `UPDATEPRERELEASE=1` (or the matching GPO setting). An update keeps the configuration, app lists and mods.
+Exception: the self-update setting itself is not carried over by an MSI upgrade. A self-update therefore switches self-update off again unless it is enabled by GPO; to keep it on without GPO, use the GPO setting or pass `DISABLEWAUAUTOUPDATE=0` with every manual install.
 
 ## Advanced installation
 **Mainly for admins or advanced user installation.**<br>
