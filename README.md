@@ -379,14 +379,14 @@ Use **AppID**`-arguments.txt` to pass **winget parameters** (not installer argum
 - **Best solution:** Use locale-specific package IDs in `included_apps.txt` (e.g., `Mozilla.Firefox.sv-SE` instead of `Mozilla.Firefox`)
 - **Alternative:** Create `{AppID}-arguments.txt` with `--locale` parameter to force language on every upgrade
 
-> Example for language control ([#1073](https://github.com/Romanitho/Winget-AutoUpdate/issues/1073)):<br>
+> Example for language control ([upstream #1073](https://github.com/Romanitho/Winget-AutoUpdate/issues/1073)):<br>
 **Mozilla.Firefox-arguments.txt** with the content `--locale pl`<br>
 *This prevents Firefox from reverting to English after WAU upgrades.*<br>
 *Better solution: Use `Mozilla.Firefox.pl` in included_apps.txt instead of `Mozilla.Firefox`.*
 
 <!-- separate example quotes -->
 
-> Example for dependency issues ([#1075](https://github.com/Romanitho/Winget-AutoUpdate/issues/1075)):<br>
+> Example for dependency issues ([upstream #1075](https://github.com/Romanitho/Winget-AutoUpdate/issues/1075)):<br>
 **Cloudflare.Warp-arguments.txt** with the content `--skip-dependencies`
 
 <!-- separate example quotes -->
@@ -400,7 +400,7 @@ Use **AppID**`-arguments.txt` to pass **winget parameters** (not installer argum
 - `--skip-dependencies` - Skip dependency installations when they conflict
 - `--architecture <arch>` - Force architecture (`x86`, `x64`, `arm64`)
 - `--version <version>` - Pin to specific version
-  - WAU pins the target version to the specified `--version` value (Fixes [#1125](https://github.com/Romanitho/Winget-AutoUpdate/issues/1125))
+  - WAU pins the target version to the specified `--version` value (Fixes [upstream #1125](https://github.com/Romanitho/Winget-AutoUpdate/issues/1125))
 - `--ignore-security-hash` - Bypass hash verification
 - `--ignore-local-archive-malware-scan` - Skip AV scanning
 
@@ -421,7 +421,7 @@ See [_AppID-arguments-template.txt](Sources/Winget-AutoUpdate/mods/_AppID-argume
 
 
 ## Known issues
-* As reported by [soredake](https://github.com/soredake), Powershell from MsStore is not supported with WAU in system context. See <https://github.com/Romanitho/Winget-AutoUpdate/issues/113>
+* As reported by [soredake](https://github.com/soredake), Powershell from MsStore is not supported with WAU in system context. See [upstream issue #113](https://github.com/Romanitho/Winget-AutoUpdate/issues/113)
 
 ## Development
 - **Build:** `Build-MSI.ps1` builds `WAU.msi` with WiX v5 and packages the ADMX templates (for example `.\Build-MSI.ps1 -Version 3.0.7`).
