@@ -1,39 +1,26 @@
 <#
 .SYNOPSIS
-    Writes pending update data to disk and triggers the user-facing update prompt.
+    Publishes the pending updates and starts the user-facing update prompt.
 
 .DESCRIPTION
-    Serializes the list of pending apps and reminder config into pending-updates.json,
-    then launches the WPF prompt in the exact interactive session that owns the
-    WPF deadline dialog to the logged-in user.
+    Runs as SYSTEM. Writes the pending apps and reminder config to a protected
+    prompt folder (config\prompts\<id>\pending.json) that only the target user
+    can read, with a response subfolder only that user can write. Then starts
+    the Winget-AutoUpdate-UpdatePrompt task, which shows the WPF dialog as the
+    logged-on user, never as SYSTEM.
+
+    The dialog writes the user's choice to response\result.json and starts the
+    Winget-AutoUpdate-UpdateNow task. UpdateNow acts only on apps listed in
+    pending.json; the answer can select them, nothing more.
 
     This function is fire-and-forget -- it returns immediately after starting the prompt.
-    The caller should not poll for task completion.
-
-    The JSON payload format:
-        {
-          "Config": { "ReminderIntervalHours": 2, "ReminderIntervalDays": 1, "CompanyName": "" },
-          "Apps": [
-            { "Name": "...", "Id": "...", "Version": "...", "AvailableVersion": "...", "Deadline": "yyyy-MM-dd HH:mm:ss" },
-            ...
-          ]
-        }
 
 .PARAMETER PendingApps
-    Array of PSCustomObjects, each with:
-        Name             [string] - Display name of the application
-        Id               [string] - Winget package identifier
-        Version          [string] - Currently installed version
-        AvailableVersion [string] - Available version to install
-        Deadline         [string] - Deadline date as "yyyy-MM-dd HH:mm:ss" string
-
-    The caller is responsible for enriching deadline entries with Name and Version
-    from the Get-WingetOutdatedApps result before calling this function.
+    Array of PSCustomObjects with Name, Id, Key, Scope, Version, AvailableVersion,
+    Deadline and CanUpdate.
 
 .PARAMETER ReminderIntervalHours
     Number of hours to snooze when the user dismisses the dialog.
-    Written into the JSON Config envelope so the prompt script does not
-    need to independently re-read WAU configuration.
 #>
 function Start-UpdatePromptTask {
 
@@ -50,13 +37,24 @@ function Start-UpdatePromptTask {
         [bool]$InventoryComplete = $true
     )
 
-    $ConfigDir = Join-Path $WAUConfig.InstallLocation "config"
-    $JsonPath  = Join-Path $ConfigDir "pending-updates.json"
+    if ($UserSid -notmatch '^S-1-(?:5-21|12-1)-\d+-\d+-\d+-\d+$') {
+        Write-ToLog "ERROR: Invalid user for the update prompt: $UserSid" 'Red'
+        return
+    }
 
-    # Build the payload. @($PendingApps) forces array serialization in JSON
-    # even when only a single app is pending.
+    $root = Join-Path $Script:WorkingDir $Script:WauPromptRoot
+    # Prompts that nobody answered within a day are stale.
+    Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTimeUtc -lt [datetime]::UtcNow.AddDays(-1) } |
+        ForEach-Object { Remove-WauRequestDirectory -Path $_.FullName }
+
+    $promptId = [guid]::NewGuid().ToString('N')
+    $directory = Join-Path $root $promptId
+    # @($PendingApps) forces array serialization in JSON even for a single app.
     $payload = [PSCustomObject]@{
         Config = [PSCustomObject]@{
+            PromptId              = $promptId
+            CreatedUtc            = [datetime]::UtcNow.ToString('o')
             ReminderIntervalHours = $ReminderIntervalHours
             ReminderIntervalDays  = [math]::Max(1, [int][math]::Round($ReminderIntervalHours / 24))
             CompanyName           = $CompanyName
@@ -67,41 +65,23 @@ function Start-UpdatePromptTask {
     }
 
     try {
-        Write-WauAtomicJson -Path $JsonPath -Value $payload
-        Write-ToLog "Pending updates written: $($PendingApps.Count) apps - $JsonPath"
+        $null = New-WauUserRequestDirectory -Path $directory -UserSid $UserSid
+        Write-WauAtomicJson -Path (Join-Path $directory 'pending.json') -Value $payload
+        Write-ToLog "Pending updates written: $($PendingApps.Count) apps - $directory"
     }
     catch {
-        Write-ToLog "ERROR: Could not write pending-updates.json -- $($_.Exception.Message)" "Red"
+        Write-ToLog "ERROR: Could not write the update prompt data -- $($_.Exception.Message)" "Red"
+        Remove-WauRequestDirectory -Path $directory
         return
     }
 
-    # Launch the prompt in the exact session that owns the scanned user SID.
-    # The process remains SYSTEM-owned; ServiceUI only bridges session isolation.
-    $targetSession = Get-WauInteractiveSessionId -UserSid $UserSid
-    if (-not $targetSession) {
-        Write-ToLog "ERROR: No unambiguous active session found for $UserSid; update prompt was not launched." 'Red'
-        return
-    }
-
-    $promptCommand = "& '$([System.IO.Path]::Combine($Script:WorkingDir, 'WAU-UpdatePrompt.ps1'))'"
-    $encodedPrompt = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($promptCommand))
-    $powershell = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+    # The task runs for logged-on users; the prompt exits for anyone but $UserSid.
     try {
-        if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq $targetSession) {
-            Start-Process -FilePath $powershell `
-                -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Sta -WindowStyle Hidden -EncodedCommand $encodedPrompt" `
-                -WorkingDirectory $Script:WorkingDir -ErrorAction Stop | Out-Null
-        }
-        else {
-            $serviceUI = Join-Path $Script:WorkingDir 'ServiceUI.exe'
-            if (-not (Test-Path -LiteralPath $serviceUI -PathType Leaf)) { throw 'ServiceUI.exe is missing.' }
-            Start-Process -FilePath $serviceUI `
-                -ArgumentList "-nowait -session:$targetSession $powershell -NoProfile -ExecutionPolicy Bypass -Sta -WindowStyle Hidden -EncodedCommand $encodedPrompt" `
-                -WorkingDirectory $Script:WorkingDir -ErrorAction Stop | Out-Null
-        }
-        Write-ToLog "Update prompt launched in session $targetSession"
+        $task = Get-ScheduledTask -TaskName 'Winget-AutoUpdate-UpdatePrompt' -TaskPath '\WAU\' -ErrorAction Stop
+        Start-ScheduledTask -InputObject $task -ErrorAction Stop
+        Write-ToLog "Update prompt started for $UserSid"
     }
     catch {
-        Write-ToLog "ERROR: Update prompt could not be launched in session $targetSession -- $($_.Exception.Message)" 'Red'
+        Write-ToLog "ERROR: Update prompt could not be started -- $($_.Exception.Message)" 'Red'
     }
 }

@@ -3,9 +3,11 @@
     Displays the modern WAU update deadline prompt dialog to the logged-in user.
 
 .DESCRIPTION
-    Runs as SYSTEM in the logged-in user's desktop session via ServiceUI.exe.
-    Reads pending-updates.json written by the main WAU task and presents a modern
-    WPF Fluent Design dialog listing apps with pending deadlines.
+    Runs as the logged-on user (never as SYSTEM). Reads the pending updates that
+    the SYSTEM task published in config\prompts\<id>\pending.json and presents a
+    modern WPF Fluent Design dialog listing apps with pending deadlines. The
+    user's choice is written to that prompt's response folder and carried out by
+    the SYSTEM task Winget-AutoUpdate-UpdateNow, which accepts only apps it offered.
 
     Features:
         - Modern Windows 11 / Fluent aesthetics (rounded cards, pill badges, clean typography)
@@ -16,9 +18,9 @@
         - Polished Primary ("Update Now") and Secondary ("Remind Me") action buttons
 
     User actions:
-        "Update Now"            -- fires Winget-AutoUpdate-UpdateNow task for all apps
-        "Update Selected (N)"   -- rewrites JSON with selected apps only, fires task, reminds for the rest
-        "Remind Me in X Hours"  -- stores a per-user reminder and schedules the Reminder task, then exits
+        "Update Now"            -- answers with all apps and starts Winget-AutoUpdate-UpdateNow
+        "Update Selected (N)"   -- answers with the selected apps; UpdateNow reminds for the rest
+        "Remind Me in X Hours"  -- answers "Remind"; UpdateNow stores the per-user reminder
 
     The X button is blocked to prevent users from thinking they are circumventing
     the system. A hidden auto-dismiss timer closes the dialog shortly before the
@@ -29,12 +31,10 @@
 
 .NOTES
     Scheduled task:  Winget-AutoUpdate-UpdatePrompt
-    Run as:          SYSTEM (S-1-5-18), RunLevel Highest
-    Launch command:  WAU-LaunchUpdatePrompt.ps1 -> ServiceUI.exe -session:<id>
-                         powershell.exe -NoProfile -ExecutionPolicy Bypass -Sta
-                         -WindowStyle Hidden -EncodedCommand <base64>
+    Run as:          Logged-on users (Authenticated Users group, interactive)
+    Launch command:  conhost.exe --headless powershell.exe -NoProfile
+                         -ExecutionPolicy Bypass -Sta -File WAU-UpdatePrompt.ps1
     Trigger:         On demand (started by Start-UpdatePromptTask.ps1)
-    Instances:       IgnoreNew
 #>
 
 #Requires -Version 5.1
@@ -101,8 +101,7 @@ function Get-IsDarkMode {
     .SYNOPSIS
         Detects if Windows is configured to use Dark Mode for applications.
     .DESCRIPTION
-        Checks HKCU first. If running as SYSTEM (ServiceUI.exe), inspects
-        active interactive user registry hives under HKEY_USERS.
+        Checks the user's own setting (HKCU), then the system default.
     #>
     # 1. Try HKCU (current user session)
     try {
@@ -112,22 +111,7 @@ function Get-IsDarkMode {
         }
     } catch {}
 
-    # 2. Check active user profiles under HKEY_USERS (for SYSTEM / ServiceUI context)
-    try {
-        $userSids = Get-ChildItem -Path "Registry::HKEY_USERS" -ErrorAction SilentlyContinue |
-            Where-Object { $_.PSChildName -match '^S-1-(5-21|12-1)-\d+(-\d+)+$' }
-        foreach ($sid in $userSids) {
-            $path = "Registry::HKEY_USERS\$($sid.PSChildName)\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-            if (Test-Path $path) {
-                $val = (Get-ItemProperty -Path $path -Name "AppsUseLightTheme" -ErrorAction SilentlyContinue).AppsUseLightTheme
-                if ($null -ne $val) {
-                    return ($val -eq 0)
-                }
-            }
-        }
-    } catch {}
-
-    # 3. Fallback to SystemUsesLightTheme if AppsUseLightTheme is not set
+    # 2. Fallback to SystemUsesLightTheme if AppsUseLightTheme is not set
     try {
         $sysVal = (Get-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -Name "SystemUsesLightTheme" -ErrorAction SilentlyContinue).SystemUsesLightTheme
         if ($null -ne $sysVal) {
@@ -142,20 +126,33 @@ $isDarkMode = if ($DarkMode) { $true } elseif ($LightMode) { $false } else { Get
 #endregion DARK MODE DETECTION
 
 #region READ PENDING UPDATES
-$JsonPath = [System.IO.Path]::Combine($PSScriptRoot, 'config', 'pending-updates.json')
-. "$PSScriptRoot\functions\Scope-Updates.ps1"
 $Script:WorkingDir = $PSScriptRoot
+Get-ChildItem -Path "$PSScriptRoot\functions" -File -Filter '*.ps1' -Depth 0 | ForEach-Object { . $_.FullName }
+$Script:IsSystem = [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
+# The dialog must never run with SYSTEM rights on the user's desktop.
+if ($Script:IsSystem) { Exit 1 }
+$LogFile = [System.IO.Path]::Combine($env:LOCALAPPDATA, 'Winget-AutoUpdate', 'Logs', 'updates.log')
+$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 
-if (-not (Test-Path $JsonPath)) {
-    Exit 0
-}
+# One dialog per session; the task starts in every logged-on user's session.
+$promptMutex = New-Object System.Threading.Mutex($false, 'Local\WAU-UpdatePrompt')
+if (-not $promptMutex.WaitOne(0)) { Exit 0 }
 
-try {
-    $pendingData = Get-Content -Path $JsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+# Newest unanswered prompt that SYSTEM published for this user.
+$pendingData = $null
+$promptDir = $null
+foreach ($directory in @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $Script:WauPromptRoot) -Directory -ErrorAction SilentlyContinue |
+        Sort-Object CreationTimeUtc -Descending)) {
+    if (Test-Path -LiteralPath (Join-Path $directory.FullName 'response\result.json')) { continue }
+    try { $candidate = Get-Content -LiteralPath (Join-Path $directory.FullName 'pending.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json }
+    catch { continue }
+    if ($candidate.Config.UserSid -eq $currentSid -and $candidate.Config.PromptId -eq $directory.Name) {
+        $pendingData = $candidate
+        $promptDir = $directory.FullName
+        break
+    }
 }
-catch {
-    Exit 1
-}
+if (-not $pendingData) { Exit 0 }
 
 if (-not $pendingData.Apps -or @($pendingData.Apps).Count -eq 0) {
     Exit 0
@@ -192,8 +189,6 @@ function Set-NeutralRowStyle ($Row) {
     $Row.RowBorder       = if ($isDarkMode) { '#2D2D2D' } else { '#F3F4F6' }
 }
 
-# Do not show another session's user inventory or collect consent in that session.
-if (-not $pendingData.Config.UserSid -or (Get-WauInteractiveUser) -ne $pendingData.Config.UserSid) { Exit 1 }
 $now = Get-Date
 $appRows = [System.Collections.Generic.List[WauAppRow]]::new()
 [string[]]$dateFormats = @('yyyy-MM-dd HH:mm:ss', 'yyyy-MM-ddTHH:mm:ss', 'yyyy-MM-dd HH:mm', 'yyyy-MM-dd')
@@ -387,7 +382,7 @@ else {
         CheckBoxBorder      = "#9CA3AF"
     }
 }
-$accent = Get-WauAccentPalette -UserSid $pendingData.Config.UserSid
+$accent = Get-WauAccentPalette
 $t.PrimaryBtnBg = $accent.Base
 $t.PrimaryBtnHover = $accent.Hover
 $t.PrimaryBtnPressed = $accent.Pressed
@@ -1156,15 +1151,23 @@ $window.ShowDialog() | Out-Null
 #endregion INTERACTION LOGIC
 
 #region ACT ON CHOICE
-# Snooze is tracked per user and woken by the dedicated reminder task, so the
-# main task's schedule (owned by the MSI and WAU-Policies) is never modified.
-function Set-WAUSnoozeTrigger {
-    param([Parameter(Mandatory = $true)][int]$Hours)
-    try { Set-WauPromptReminder -UserSid $pendingData.Config.UserSid -At (Get-Date).AddHours($Hours) } catch { }
-}
-
-function Clear-WAUSnoozeTrigger {
-    try { Clear-WauPromptReminder -UserSid $pendingData.Config.UserSid } catch { }
+# The answer only selects apps that SYSTEM offered. UpdateNow (SYSTEM) carries it
+# out, stores reminders and accepts a migration only with an administrator's
+# UAC approval.
+function Send-WauPromptAnswer {
+    param([string]$Action, [string[]]$Keys = @(), [string[]]$Migrations = @())
+    Write-WauAtomicJson (Join-Path $promptDir 'response\result.json') ([pscustomobject]@{
+        PromptId = $pendingData.Config.PromptId; UserSid = $currentSid; Action = $Action
+        Keys = @($Keys); Migrations = @($Migrations)
+    })
+    try {
+        Start-ScheduledTask -TaskPath '\WAU\' -TaskName 'Winget-AutoUpdate-UpdateNow' -ErrorAction Stop
+    }
+    catch {
+        # Keep the answer: the next start of UpdateNow still processes it.
+        Write-ToLog "Update request could not be started: $_" 'Red'
+        [System.Windows.MessageBox]::Show("The update could not be started: $($_.Exception.Message)", 'WAU') | Out-Null
+    }
 }
 
 if ($script:Action -eq 'UpdateNow') {
@@ -1177,13 +1180,16 @@ if ($script:Action -eq 'UpdateNow') {
         try {
             $Script:WingetSourceCustom = [string]$selectedUserApps[0].Source
             if (-not $Script:WingetSourceCustom) { $Script:WingetSourceCustom = 'winget' }
-            $scopePlan = @(Invoke-WauUserOperation -Operation Plan -UserSid $pendingData.Config.UserSid -Apps $selectedUserApps -TimeoutSeconds 180)
+            $Script:Winget = Get-WingetCmd
+            if (-not $Script:Winget) { throw 'WinGet was not found for this user.' }
+            $scopePlan = @(Invoke-WauUserRequest -Request ([pscustomobject]@{
+                Operation = 'Plan'; Source = $Script:WingetSourceCustom; Apps = $selectedUserApps
+            }))
             foreach ($app in $selectedUserApps) {
                 $result = $scopePlan | Where-Object {
                     $_.Key -eq $app.Key -and $_.Id -eq $app.Id -and $_.AvailableVersion -eq $app.AvailableVersion
                 } | Select-Object -First 1
-                if ($result -and $result.UserInstallerSupport -in @('Supported','Unavailable','Unknown') -and
-                    $result.MachineInstallerSupport -in @('Supported','Unavailable','Unknown')) {
+                if ($result) {
                     $app | Add-Member NoteProperty UserInstallerSupport ([string]$result.UserInstallerSupport) -Force
                     $app | Add-Member NoteProperty MachineInstallerSupport ([string]$result.MachineInstallerSupport) -Force
                     $null = Set-WauScopePlan -App $app -Source $app.Source
@@ -1199,59 +1205,22 @@ if ($script:Action -eq 'UpdateNow') {
     $approved = @(Select-WauApprovedUpdates -Apps $chosen -ConfirmMigration {
         param($app)
         $cleanAppName = Get-WauCleanAppName $app.Name $app.Version
-        if (Show-WauScopeMigrationPrompt -App $app -DisplayName $cleanAppName) {
-            $app.Name = $cleanAppName
-            return $true
-        }
+        if (-not (Show-WauScopeMigrationPrompt -App $app -DisplayName $cleanAppName)) { return $false }
+        # Windows shows the UAC prompt here; only an administrator can approve.
+        if (Request-WauMigrationApproval -App $app) { return $true }
+        [System.Windows.MessageBox]::Show("$cleanAppName was not installed for all users because administrator approval (UAC) was not given.", 'WAU') | Out-Null
         return $false
     })
+    $migrations = @($approved | Where-Object ScopeMigrationApproved | ForEach-Object Key)
     if ($approved.Count -gt 0) {
-        # Keep selection separate from inventory: a subsequent scan cannot replace
-        # the version-specific consent while UpdateNow is queued.
-        $requestPath = Join-Path $PSScriptRoot 'config\update-request.json'
-        $runningTask = Get-ScheduledTask -TaskName 'Winget-AutoUpdate-UpdateNow' -TaskPath '\WAU\' -ErrorAction SilentlyContinue
-        if ((Test-Path $requestPath) -or ($runningTask -and $runningTask.State -eq 'Running')) {
-            [System.Windows.MessageBox]::Show('An update request is already pending processing. Please try again later.', 'WAU') | Out-Null
-        }
-        else {
-            Write-WauAtomicJson $requestPath ([pscustomobject]@{
-                RequestId=[guid]::NewGuid().ToString('N'); CreatedUtc=[datetime]::UtcNow.ToString('o')
-                UserSid=$pendingData.Config.UserSid; Apps=$approved
-            })
-            $updateTask = Get-ScheduledTask -TaskName 'Winget-AutoUpdate-UpdateNow' -TaskPath '\WAU\' -ErrorAction SilentlyContinue
-            if ($updateTask) {
-                try { $updateTask | Start-ScheduledTask -ErrorAction Stop }
-                catch {
-                    Remove-Item -LiteralPath $requestPath -ErrorAction SilentlyContinue
-                    [System.Windows.MessageBox]::Show("Update request could not be started: $_", 'WAU') | Out-Null
-                }
-            }
-            else {
-                # File-only deployments do not register UpdateNow. The prompt
-                # already has the SYSTEM token in the interactive session.
-                try {
-                    $updateCommand = "& '$([System.IO.Path]::Combine($PSScriptRoot, 'WAU-UpdateNow.ps1'))'"
-                    $encodedUpdate = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($updateCommand))
-                    Start-Process -FilePath "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" `
-                        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $encodedUpdate" `
-                        -WorkingDirectory $PSScriptRoot -ErrorAction Stop
-                }
-                catch {
-                    Remove-Item -LiteralPath $requestPath -ErrorAction SilentlyContinue
-                    [System.Windows.MessageBox]::Show("The update could not be started: $_", 'WAU') | Out-Null
-                }
-            }
-        }
+        Send-WauPromptAnswer -Action 'UpdateNow' -Keys @($approved | ForEach-Object Key) -Migrations $migrations
     }
-    if ($approved.Count -lt $pendingData.Apps.Count) { Set-WAUSnoozeTrigger -Hours $reminderHours }
-    else { Clear-WAUSnoozeTrigger }
+    else { Send-WauPromptAnswer -Action 'Remind' }
 }
 elseif ($script:Action -eq 'Remind') {
-    # Snooze -- per-user reminder plus a one-time trigger on the Winget-AutoUpdate-Reminder task
-    Set-WAUSnoozeTrigger -Hours $reminderHours
+    Send-WauPromptAnswer -Action 'Remind'
 }
-# SilentDismiss: no action taken, no NextPromptTime written.
-# Next WAU run will re-prompt with fresh data.
+# SilentDismiss: no answer; the next WAU run prompts again with fresh data.
 #endregion ACT ON CHOICE
 
 

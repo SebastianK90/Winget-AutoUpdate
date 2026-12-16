@@ -97,7 +97,8 @@ WAU runs with system and user contexts. This way, even apps installed on User's 
 
 ### Security hardening
 
-- The update GUI is launched into the Windows session associated with the scanned user. ServiceUI uses that session ID rather than selecting an arbitrary `explorer.exe` process. If the session cannot be determined unambiguously, WAU skips the prompt and records the reason in the log. This also applies to installations without the helper prompt task.
+- The update GUI runs as the logged-on user (task `Winget-AutoUpdate-UpdatePrompt`), never as SYSTEM. SYSTEM publishes the pending updates in a folder only that user can read; the user's answer can only select apps SYSTEM offered there, and the SYSTEM task `Winget-AutoUpdate-UpdateNow` carries it out. Without the prompt task (file-only deployments) no update GUI is shown.
+- Moving a user-scoped app to a machine-wide installation from the update GUI requires an administrator's UAC consent. Standard users need administrator credentials for it; without UAC consent the app stays as it is. Once migrated, SYSTEM updates the app like any other machine app.
 - Remote Mods, app lists and Azure Blob Mod URLs must use HTTPS. AzCopy and downloaded Mod/list files follow only HTTPS redirects and require TLS 1.2. Downloads replace existing files only after a complete, successful transfer; remote Mod filenames are validated.
 - SYSTEM and user update logs are stored separately. The central SYSTEM log removes explicit write permissions previously granted to Authenticated Users.
 
