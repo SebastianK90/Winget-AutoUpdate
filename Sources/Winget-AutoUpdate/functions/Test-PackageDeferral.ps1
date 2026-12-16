@@ -8,6 +8,9 @@
     via mods\<AppID>-deferral.txt.
     Supports local caching and a centralized network share cache (WAU_SharedCachePath)
     enabling a decentralized write-once peer-to-peer cache across enterprise clients.
+    Shared entries are untrusted: they must match the package version, may not lie
+    in the future and can only shorten a deferral, never extend it past the time
+    this client first saw the version.
 
 .PARAMETER App
     Application object with Id, Name, Version, and AvailableVersion properties.
@@ -123,64 +126,77 @@ function Test-PackageDeferral {
     }
 
     $releaseDateUtc = $null
-
-    # Step 3a: Check Shared Cache first (File-per-package-version write-once pattern)
-    if ($sharedCacheAvailable -and (Test-Path $sharedPkgFilePath)) {
-        try {
-            $sharedJson = Get-Content -Path $sharedPkgFilePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
-            if ($sharedJson -and $sharedJson.ReleaseDateUtc) {
-                $releaseDateUtc = [DateTime]::Parse(
-                    $sharedJson.ReleaseDateUtc,
-                    [System.Globalization.CultureInfo]::InvariantCulture,
-                    [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
-                )
-                Write-ToLog "$($App.Name) : Found in shared cache." "Gray"
-            }
-        }
-        catch {
-            Write-Verbose "Could not read existing shared cache file '$sharedPkgFilePath': $_"
-        }
+    $parseUtc = {
+        param($Value)
+        [DateTime]::Parse(
+            [string]$Value,
+            [System.Globalization.CultureInfo]::InvariantCulture,
+            [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+        )
     }
 
-    # Step 3b: If not in shared cache, check Local Cache
+    # Step 3a: Local cache first. It lives in the WAU folder (admin-only), so it is trusted.
     $localCache = @{}
-    if (-not $releaseDateUtc) {
-        if (Test-Path $localCacheFile) {
-            try {
-                $cacheContent = Get-Content -Path $localCacheFile -Raw -Encoding UTF8 -ErrorAction Stop
-                if ($cacheContent) {
-                    $cacheObj = $cacheContent | ConvertFrom-Json
-                    foreach ($prop in $cacheObj.PSObject.Properties) {
-                        $localCache[$prop.Name] = @{}
-                        foreach ($subProp in $prop.Value.PSObject.Properties) {
-                            $localCache[$prop.Name][$subProp.Name] = $subProp.Value
-                        }
+    if (Test-Path $localCacheFile) {
+        try {
+            $cacheContent = Get-Content -Path $localCacheFile -Raw -Encoding UTF8 -ErrorAction Stop
+            if ($cacheContent) {
+                $cacheObj = $cacheContent | ConvertFrom-Json
+                foreach ($prop in $cacheObj.PSObject.Properties) {
+                    $localCache[$prop.Name] = @{}
+                    foreach ($subProp in $prop.Value.PSObject.Properties) {
+                        $localCache[$prop.Name][$subProp.Name] = $subProp.Value
                     }
                 }
             }
-            catch {
-                Write-ToLog "Warning: Could not read local deferral cache: $_" "Yellow"
-            }
         }
-
-        if ($localCache.ContainsKey($App.Id) -and $localCache[$App.Id].ContainsKey($App.AvailableVersion)) {
-            $cachedEntry = $localCache[$App.Id][$App.AvailableVersion]
-            if ($cachedEntry.ReleaseDateUtc) {
-                try {
-                    $releaseDateUtc = [DateTime]::Parse(
-                        $cachedEntry.ReleaseDateUtc,
-                        [System.Globalization.CultureInfo]::InvariantCulture,
-                        [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
-                    )
-                    Write-ToLog "$($App.Name) : Found in local cache." "Gray"
-                }
-                catch {
-                    $releaseDateUtc = $null
-                }
-            }
+        catch {
+            Write-ToLog "Warning: Could not read local deferral cache: $_" "Yellow"
         }
     }
 
+    $cachedEntry = if ($localCache.ContainsKey($App.Id) -and $localCache[$App.Id].ContainsKey($App.AvailableVersion)) { $localCache[$App.Id][$App.AvailableVersion] }
+    if ($cachedEntry -and $cachedEntry.ReleaseDateUtc) {
+        try {
+            $releaseDateUtc = & $parseUtc $cachedEntry.ReleaseDateUtc
+            Write-ToLog "$($App.Name) : Found in local cache." "Gray"
+        }
+        catch {
+            $releaseDateUtc = $null
+        }
+    }
+
+    # Step 3b: Shared cache. Any client can write the share, so an entry is only a
+    # hint: it must name this package version, must not lie in the future, and
+    # can only shorten a deferral. The date never counts later than the moment
+    # this client first saw the version, so a forged entry cannot block updates.
+    if (-not $releaseDateUtc -and $sharedCacheAvailable -and (Test-Path $sharedPkgFilePath)) {
+        try {
+            if ((Get-Item -LiteralPath $sharedPkgFilePath).Length -gt 64KB) { throw 'Oversized shared cache entry.' }
+            $sharedJson = Get-Content -Path $sharedPkgFilePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+            if ($sharedJson.Id -ne $App.Id -or $sharedJson.Version -ne $App.AvailableVersion) { throw 'Entry does not match the package version.' }
+            $sharedDate = & $parseUtc $sharedJson.ReleaseDateUtc
+            if ($sharedDate -gt [DateTime]::UtcNow) { throw 'Release date lies in the future.' }
+
+            $firstSeenUtc = $null
+            if ($cachedEntry -and $cachedEntry.FirstSeenUtc) {
+                try { $firstSeenUtc = & $parseUtc $cachedEntry.FirstSeenUtc } catch { $firstSeenUtc = $null }
+            }
+            if (-not $firstSeenUtc) {
+                $firstSeenUtc = [DateTime]::UtcNow
+                if (-not $localCache.ContainsKey($App.Id)) { $localCache[$App.Id] = @{} }
+                $localCache[$App.Id][$App.AvailableVersion] = [PSCustomObject]@{ FirstSeenUtc = $firstSeenUtc.ToString("o") }
+                try { $localCache | ConvertTo-Json -Depth 5 | Set-Content -Path $localCacheFile -Encoding UTF8 -Force }
+                catch { Write-ToLog "Warning: Could not save local deferral cache: $_" "Yellow" }
+            }
+            $releaseDateUtc = if ($sharedDate -lt $firstSeenUtc) { $sharedDate } else { $firstSeenUtc }
+            Write-ToLog "$($App.Name) : Found in shared cache." "Gray"
+        }
+        catch {
+            $releaseDateUtc = $null
+            Write-ToLog "$($App.Name) : Shared cache entry ignored: $_" "Yellow"
+        }
+    }
     # Step 3c: Cache Miss on both Shared & Local -> Query GitHub API
     if (-not $releaseDateUtc) {
         $token = if ($Config -and $Config.WAU_GitHubToken) { $Config.WAU_GitHubToken } elseif ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } else { $null }
@@ -209,16 +225,9 @@ function Test-PackageDeferral {
                         Write-ToLog "$($App.Name) : Saved to shared cache." "Gray"
                     }
                     catch {
-                        # Another client won the race or file locked - clean up tmp
+                        # Another client won the race or file locked - clean up tmp.
+                        # Keep our own lookup result; the winner's file is untrusted.
                         Remove-Item -Path $tmpSharedFile -Force -ErrorAction SilentlyContinue
-                        # Retry reading the winner's file
-                        Start-Sleep -Milliseconds 300
-                        if (Test-Path $sharedPkgFilePath) {
-                            try {
-                                $sharedJson = Get-Content -Path $sharedPkgFilePath -Raw -Encoding UTF8 | ConvertFrom-Json
-                                $releaseDateUtc = [DateTime]::Parse($sharedJson.ReleaseDateUtc, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal)
-                            } catch {}
-                        }
                     }
                 }
 
