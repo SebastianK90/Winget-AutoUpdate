@@ -61,10 +61,15 @@ function Install-WingetAutoUpdate {
         # Fail before registering any SYSTEM task when its scripts cannot be
         # protected. Also normalize trailing separators used by task commands.
         $InstallPath = [IO.Path]::GetFullPath($InstallPath).TrimEnd('\') + '\'
-        # Up to 3.0.4 users could write a response\ folder in their requests and
-        # place junctions in it. Remove those links (never their targets) so the
-        # protection below does not refuse the upgrade.
-        foreach ($root in @('config\prompts', 'config\scope-requests')) { Remove-WauDirectoryLinks -Path (Join-Path $InstallPath $root) }
+        # Prompts and user requests are transient, and users can write into them
+        # (a response\ folder up to 3.0.4, result.json now). Delete them without
+        # following links, so no junction or reparse tag makes the protection
+        # below refuse the upgrade. Open prompts return with the next run.
+        foreach ($root in @('config\prompts', 'config\scope-requests')) {
+            # A leftover plain file is harmless; Protect-WauInstallation still refuses any link.
+            try { Remove-WauTree -Path (Join-Path $InstallPath $root) }
+            catch { Write-Host "-> Could not fully remove $root`: $($_.Exception.Message)" }
+        }
         Protect-WauInstallation -Path $InstallPath
         Protect-WauRegistrySecrets
         Protect-WauRegistrySecrets -Root 'HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate'
@@ -178,9 +183,9 @@ function Install-WingetAutoUpdate {
             Copy-Item -Path $AppListPath -Destination $InstallPath
         }
 
-        # Copy mods folder if present
-        $ModsFolder = Join-Path $CurrentDir "Mods"
-        if (Test-Path $ModsFolder) {
+        # Copy mods folder if present (CurrentDir is set only with IMPORTFROMMSIFOLDER=1)
+        $ModsFolder = if ($CurrentDir) { Join-Path $CurrentDir "Mods" }
+        if ($ModsFolder -and (Test-Path -LiteralPath $ModsFolder)) {
             Write-Output "-> Copying $ModsFolder to $InstallPath"
             Copy-Item -Path $ModsFolder -Destination $InstallPath -Recurse
         }
@@ -197,13 +202,19 @@ function Install-WingetAutoUpdate {
     }
 }
 
-# Deletes directory junctions/links below Path without entering them.
-function Remove-WauDirectoryLinks {
+# Deletes Path and everything below it. A reparse point (junction, symbolic
+# link or any other tag) is removed itself, never anything behind it.
+# Windows PowerShell 5.1's Remove-Item -Recurse follows junctions.
+function Remove-WauTree {
     param([string]$Path)
-    foreach ($entry in @(Get-ChildItem -LiteralPath $Path -Directory -Force -ErrorAction SilentlyContinue)) {
-        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($entry.FullName) }
-        else { Remove-WauDirectoryLinks -Path $entry.FullName }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return }
+    if ($item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction Stop)) { Remove-WauTree -Path $child.FullName }
     }
+    # Read-only (settable by users up to 3.0.4) would make the delete fail.
+    if ($item.Attributes -band [IO.FileAttributes]::ReadOnly) { $item.Attributes = $item.Attributes -bxor [IO.FileAttributes]::ReadOnly }
+    if ($item.PSIsContainer) { [IO.Directory]::Delete($item.FullName) } else { [IO.File]::Delete($item.FullName) }
 }
 
 function Protect-WauRegistrySecrets {
@@ -316,11 +327,11 @@ function Uninstall-WingetAutoUpdate {
         Remove-Item "$InstallPath\mods" -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    # Remove config folder
-    $ConfFolder = Get-Item (Join-Path $InstallPath "config") -ErrorAction SilentlyContinue
-    if ($ConfFolder) {
+    # Remove config folder without following links
+    $ConfFolder = Join-Path $InstallPath "config"
+    if (Test-Path -LiteralPath $ConfFolder) {
         Write-Output "-> Removing item: $ConfFolder"
-        Remove-Item $ConfFolder -Force -Recurse
+        Remove-WauTree -Path $ConfFolder
     }
 
     Write-Host "### Uninstallation done! ###"

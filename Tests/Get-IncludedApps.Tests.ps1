@@ -33,6 +33,11 @@ Describe 'Get-IncludedApps' {
         @(Get-IncludedApps).Count | Should -Be 0
     }
 
+    It 'ignores an oversized ProgramData list' {
+        Set-Content "$env:ProgramData\Winget-AutoUpdate\included_apps.txt" ('x' * 70KB)
+        @(Get-IncludedApps -App ([pscustomobject]@{ Scope = 'user' })).Count | Should -Be 0
+    }
+
     It 'prefers the admin file in the WAU folder' {
         Set-Content "$WorkingDir\included_apps.txt" 'Admin.App'
         Get-IncludedApps -App ([pscustomobject]@{ Scope = 'user' }) | Should -Be 'Admin.App'

@@ -103,6 +103,14 @@ Describe 'Get-ExcludedApps' {
             Get-ExcludedApps -App $app | Should -Be @('Shared.One', 'Profile.One')
         }
 
+        It 'ignores oversized user-writable lists' {
+            Set-SharedList ('x' * 70KB)
+            Set-ProfileList $MyProfile 'Profile.One'
+
+            $app = [pscustomobject]@{ Id = 'Some.App'; Scope = 'user'; UserSid = $CurrentSid }
+            Get-ExcludedApps -App $app | Should -Be @('Profile.One')
+        }
+
         It 'does not apply the current profile to another user''s app' {
             Set-ProfileList $MyProfile 'Profile.One'
 

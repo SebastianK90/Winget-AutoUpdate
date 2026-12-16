@@ -20,6 +20,7 @@ function Get-IncludedApps {
 
     $GPOPath = "HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate\WhiteList"
     $LocalFile = "$WorkingDir\included_apps.txt"
+    $ProgramDataFile = if ($env:ProgramData) { [System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'included_apps.txt') }
 
     # GPO takes priority
     if (Test-Path $GPOPath) {
@@ -36,10 +37,11 @@ function Get-IncludedApps {
             ForEach-Object { $_.Trim() } |
             Where-Object { $_ -and -not $_.StartsWith("#") }
     }
-    elseif ($App -and $App.Scope -eq 'user' -and $env:ProgramData -and (Test-Path ([System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'included_apps.txt')))) {
-        $ProgramDataFile = [System.IO.Path]::Combine($env:ProgramData, 'Winget-AutoUpdate', 'included_apps.txt')
+    elseif ($App -and $App.Scope -eq 'user' -and $ProgramDataFile -and (Test-Path -LiteralPath $ProgramDataFile -PathType Leaf) -and
+            (Get-Item -LiteralPath $ProgramDataFile -Force).Length -le 64KB) {
+        # User-writable: an oversized file is ignored so it cannot stall SYSTEM.
         Write-ToLog "-> Successfully loaded shared included apps list: $ProgramDataFile"
-        $AppIDs = (Get-Content $ProgramDataFile -ErrorAction SilentlyContinue) |
+        $AppIDs = (Get-Content -LiteralPath $ProgramDataFile -ErrorAction SilentlyContinue) |
             ForEach-Object { $_.Trim() } |
             Where-Object { $_ -and -not $_.StartsWith("#") }
     }
