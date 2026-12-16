@@ -127,7 +127,7 @@ By default, scripts and components will be placed in "Program Files" location (i
 Same process as new installation.
 
 ### Automatic Update
-WAU self-update is **disabled by default** (`DISABLEWAUAUTOUPDATE=1`). When enabled with `DISABLEWAUAUTOUPDATE=0` or the GPO setting, WAU updates itself from the releases of this fork (https://github.com/SebastianK90/Winget-AutoUpdate/releases), only after checking the SHA-256 digest of `WAU.msi`. Because all releases of this fork are pre-releases, self-update only finds them with `UPDATEPRERELEASE=1` (or the matching GPO setting). An update does not overwrite the configuration, app lists or mods.
+WAU self-update is **disabled by default** (`DISABLEWAUAUTOUPDATE=1`). When enabled with `DISABLEWAUAUTOUPDATE=0` or the GPO setting, WAU updates itself from the releases of this fork (<https://github.com/SebastianK90/Winget-AutoUpdate/releases>), only after checking the SHA-256 digest of `WAU.msi`. Because all releases of this fork are pre-releases, self-update only finds them with `UPDATEPRERELEASE=1` (or the matching GPO setting). An update does not overwrite the configuration, app lists or mods.
 
 ## Advanced installation
 **Mainly for admins or advanced user installation.**<br>
