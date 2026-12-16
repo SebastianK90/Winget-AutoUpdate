@@ -35,6 +35,7 @@
 #>
 function Test-PackageDeferral {
     [CmdletBinding()]
+    [OutputType([bool])]
     param (
         [Parameter(Mandatory = $true)]
         $App,
