@@ -124,7 +124,7 @@ Install Winget-AutoUpdate and prerequisites silently.
 Default value NO. Set `RUN_WAU=YES` to run WAU just after installation.
 
 ### DISABLEWAUAUTOUPDATE
-Default value 0. Set `DISABLEWAUAUTOUPDATE=1` to disable Winget-AutoUpdate self update checking. By default, WAU auto updates if new version is available on Github.
+Default value 1 (self-update off). Set `DISABLEWAUAUTOUPDATE=0` to let WAU update itself from GitHub releases. The value is not carried over from an earlier installation: pass it with every install or upgrade, or use the GPO setting.
 
 ### USEWHITELIST
 Set `USEWHITELIST=1` to force WAU to use WhiteList. During installation, if a whitelist is provided, this setting is automatically set to 1.
