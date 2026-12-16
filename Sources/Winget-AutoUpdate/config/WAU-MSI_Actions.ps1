@@ -61,6 +61,10 @@ function Install-WingetAutoUpdate {
         # Fail before registering any SYSTEM task when its scripts cannot be
         # protected. Also normalize trailing separators used by task commands.
         $InstallPath = [IO.Path]::GetFullPath($InstallPath).TrimEnd('\') + '\'
+        # Up to 3.0.4 users could write a response\ folder in their requests and
+        # place junctions in it. Remove those links (never their targets) so the
+        # protection below does not refuse the upgrade.
+        foreach ($root in @('config\prompts', 'config\scope-requests')) { Remove-WauDirectoryLinks -Path (Join-Path $InstallPath $root) }
         Protect-WauInstallation -Path $InstallPath
         Protect-WauRegistrySecrets
         Protect-WauRegistrySecrets -Root 'HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate'
@@ -190,6 +194,15 @@ function Install-WingetAutoUpdate {
     catch {
         Write-Host "### WAU Installation failed. ###"
         throw
+    }
+}
+
+# Deletes directory junctions/links below Path without entering them.
+function Remove-WauDirectoryLinks {
+    param([string]$Path)
+    foreach ($entry in @(Get-ChildItem -LiteralPath $Path -Directory -Force -ErrorAction SilentlyContinue)) {
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($entry.FullName) }
+        else { Remove-WauDirectoryLinks -Path $entry.FullName }
     }
 }
 

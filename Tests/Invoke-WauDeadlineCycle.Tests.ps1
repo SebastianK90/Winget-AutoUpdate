@@ -103,3 +103,39 @@ Describe 'Invoke-WauDeadlineCycle after a scope migration' {
         Should -Invoke Set-UpdateDeadline -Times 1
     }
 }
+
+Describe 'Invoke-WauDeadlineCycle migration lists and inventory limit' {
+    BeforeEach {
+        $Script:WAUConfig = [pscustomobject]@{ WAU_UseWhiteList = 0; WAU_BypassListForUsers = 1; WAU_CompanyName = '' }
+        $Script:WorkingDir = $TestDrive
+        $Script:WingetSourceCustom = 'winget'
+        $script:app = [pscustomobject]@{ Id = 'Plezy.App'; Name = 'Plezy'; Version = '2.25.0'; AvailableVersion = '2.26.0'; Scope = 'user'; UserSid = 'S-1-5-21-1-2-3-1001'; Source = 'winget'; Key = 'u' }
+        Mock Write-ToLog {}
+        Mock Get-WingetOutdatedApps { $script:app }
+        Mock Get-WauInteractiveUser { $null }
+        Mock Convert-WauDeadlineRegistryLayout {}
+        Mock Test-PackageDeferral { $false }
+        Mock Test-WauMachineInstalled { $false }
+        Mock Set-WauScopePlan { $App | Add-Member NoteProperty RequiresScopeMigration $true -Force; $App | Add-Member NoteProperty InstallerSupport 'Unavailable' -Force }
+        Mock Set-UpdateDeadline {}
+        Mock Get-UpdateDeadlines { @() }
+        Mock Remove-WauUpdateDeadline {}
+    }
+
+    It 'applies the machine exclusion list to a migration even when users bypass the lists' {
+        Mock Get-ExcludedApps { if ($App.Scope -eq 'machine') { 'Plezy.App' } }
+        Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
+        Should -Invoke Set-UpdateDeadline -Times 1 -ParameterFilter { $App.CanUpdate -eq $false -and $App.BlockReason -eq 'Excluded by policy/list' }
+    }
+
+    It 'treats an oversized user inventory as incomplete and keeps the machine apps' {
+        $script:app = [pscustomobject]@{ Id = 'Demo.App'; Name = 'Demo'; Version = '1.0'; AvailableVersion = '2.0'; Scope = 'machine'; UserSid = ''; Source = 'winget'; Key = 'm' }
+        Mock Get-ExcludedApps { @() }
+        Mock Get-WauInteractiveUser { 'S-1-5-21-1-2-3-1001' }
+        Mock Invoke-WauUserOperation { 1..301 | ForEach-Object { [pscustomobject]@{ Id = "Fake.App$_"; Name = 'x'; Version = '1'; AvailableVersion = '2' } } }
+        Mock Start-UpdatePromptTask {}
+        Invoke-WauDeadlineCycle -DeadlineHours 24 -ReminderIntervalHours 4
+        Should -Invoke Set-UpdateDeadline -Times 1 -Exactly
+        Should -Invoke Set-UpdateDeadline -Times 1 -ParameterFilter { $App.Key -eq 'm' }
+    }
+}

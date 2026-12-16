@@ -19,6 +19,18 @@ function Get-WauBlockReason {
     return ''
 }
 
+# A migrated app ends up installed for all users, so the machine lists and
+# policies apply, not the user exemptions (BypassListForUsers, ProgramData lists).
+function Get-WauMigrationBlockReason {
+    param($App)
+    Get-WauBlockReason ([pscustomobject]@{ Id = $App.Id; Name = $App.Name; Version = $App.Version
+        AvailableVersion = $App.AvailableVersion; Source = $App.Source; Scope = 'machine' })
+}
+
+# Every user inventory entry costs WinGet calls and a registry entry as SYSTEM;
+# a forged inventory must not starve the machine updates of the 3 h task limit.
+$Script:WauMaxUserInventory = 300
+
 function Invoke-WauDeadlineCycle {
     param([int]$DeadlineHours, [int]$ReminderIntervalHours)
     $apps = @(Get-WingetOutdatedApps -src $Script:WingetSourceCustom -Scope machine)
@@ -27,6 +39,7 @@ function Invoke-WauDeadlineCycle {
     if ($userSid) {
         try {
             $userApps = @(Invoke-WauUserOperation -Operation Scan -UserSid $userSid)
+            if ($userApps.Count -gt $Script:WauMaxUserInventory) { throw "User inventory has $($userApps.Count) entries (limit $Script:WauMaxUserInventory)." }
             foreach ($item in $userApps) {
                 # Treat all user responses as untrusted. Rebuild data-only objects;
                 # never accept a user-supplied scope, source, key or approval.
@@ -58,6 +71,10 @@ function Invoke-WauDeadlineCycle {
             continue
         }
         $null = Set-WauScopePlan -App $app -Source $app.Source
+        if ($app.RequiresScopeMigration -and -not $app.BlockReason) {
+            $app.BlockReason = Get-WauMigrationBlockReason $app
+            $app.CanUpdate = [string]::IsNullOrEmpty($app.BlockReason)
+        }
         if ($app.RequiresScopeMigration -and (Test-WauMachineInstalled -App $app -Source $app.Source)) {
             Remove-WauUpdateDeadline -App $app
             $migrated += $app.Key
