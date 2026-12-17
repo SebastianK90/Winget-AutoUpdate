@@ -187,7 +187,7 @@ function Start-InstallGUI {
     <Button x:Name="CloseButton" Content="Close" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,10" Width="90" Height="24"/>
     <Button x:Name="InstallButton" Content="Install" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,105,10" Width="90" Height="24"/>
     <TextBlock x:Name="WAUConfiguratorLinkLabel" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10,0,0,14">
-        <Hyperlink NavigateUri="https://github.com/Romanitho/Winget-AutoUpdate">More info about WAU</Hyperlink>
+        <Hyperlink NavigateUri="https://github.com/SebastianK90/Winget-AutoUpdate">More info about WAU</Hyperlink>
     </TextBlock>
 </Grid>
 </Window>
@@ -332,7 +332,7 @@ function Start-InstallGUI {
     ##
     $WAUConfiguratorLinkLabel.Add_PreviewMouseDown(
         {
-            [System.Diagnostics.Process]::Start("https://github.com/Romanitho/Winget-AutoUpdate")
+            [System.Diagnostics.Process]::Start("https://github.com/SebastianK90/Winget-AutoUpdate")
         }
     )
 
