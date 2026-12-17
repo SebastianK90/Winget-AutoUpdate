@@ -2,16 +2,20 @@
 
 ![image](https://github.com/Romanitho/Winget-AutoUpdate/assets/96626929/0e738c7a-cbe4-4010-94f6-1e9165bc0d49)
 
-[![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/Romanitho/Winget-AutoUpdate?label=Latest%20Stable%20Release&style=for-the-badge)](https://github.com/Romanitho/Winget-AutoUpdate/releases/latest)
+[![GitHub release (including pre-releases)](https://img.shields.io/github/v/release/SebastianK90/Winget-AutoUpdate?include_prereleases&label=Latest%20Release&style=for-the-badge)](https://github.com/SebastianK90/Winget-AutoUpdate/releases)
 
 </h1>
 
 This project uses the Winget tool to daily update apps (with system context) and notify users when updates are available and installed.
 
+This is a fork of [Romanitho/Winget-AutoUpdate](https://github.com/Romanitho/Winget-AutoUpdate) (based on 2.12).
+WAU 3.0 adds update deadlines with an update prompt for the logged-on user, reminders, package deferrals with an optional shared cache, a consent-based move of user-scoped apps to a machine-wide installation, and a set of security hardenings.
+Releases of this fork are published as **pre-releases**.
+
 ![image](https://user-images.githubusercontent.com/96626929/150645599-9460def4-0818-4fe9-819c-dd7081ff8447.png)
 
 ## Installation
-Just download latest release [WAU.msi](https://github.com/Romanitho/Winget-AutoUpdate/releases/latest):
+Download `WAU.msi` from the newest release on the [releases page](https://github.com/SebastianK90/Winget-AutoUpdate/releases). All releases of this fork are marked as pre-release, so GitHub's "Latest release" link does not show them. Each release lists the SHA-256 hash of `WAU.msi` and contains a zip with the ADMX templates.
 
 ![image](https://github.com/user-attachments/assets/e6b090ff-9c40-46e1-a04b-9b7437f3e2e7)
 ![image](https://github.com/user-attachments/assets/2e4af91b-e319-401b-99cd-3c199e21016b)
@@ -20,14 +24,8 @@ Just download latest release [WAU.msi](https://github.com/Romanitho/Winget-AutoU
 
 
 
-### Use winget to install WAU
-The following command will install WAU through winget itself in the newest version available.
-
-```batch
-winget install Romanitho.Winget-AutoUpdate
-```
-#### Alternative installation (for home admin users)
-You can also download the latest release of the add-on [WAU Settings GUI (for Winget-AutoUpdate)](https://github.com/KnifMelti/WAU-Settings-GUI) and install it (this will install both **WAU** and a **GUI** that provides a user-friendly portable standalone interface to modify every aspect of **Winget-AutoUpdate (WAU)**).
+### Winget package and WAU Settings GUI
+`winget install Romanitho.Winget-AutoUpdate` and the add-on [WAU Settings GUI](https://github.com/KnifMelti/WAU-Settings-GUI) install the upstream version of WAU, not this fork. Use `WAU.msi` from this fork's releases to get the 3.0 features described here.
 
 ## Configurations
 ### Keep some apps out of Winget-AutoUpdate
@@ -73,7 +71,7 @@ WAU runs by default, at logon. You can configure the frequency with options (Dai
 ### Log location
 SYSTEM update logs are written to `C:\Program Files\Winget-AutoUpdate\logs\updates.log`; user-scope update logs are written to `%LOCALAPPDATA%\Winget-AutoUpdate\Logs\updates.log`. The SYSTEM log does not grant Authenticated Users write access; existing explicit grants are removed on the next SYSTEM write.<br>
 If **Intune Management Extension** is installed, a **SymLink** (WAU-updates.log) is created under **C:\ProgramData\Microsoft\IntuneManagementExtension\Logs**<br>
-If you are deploying winget Apps with [Winget-Install](https://github.com/Romanitho/Winget-AutoUpdate/blob/main/Sources/Winget-AutoUpdate/Winget-Install.ps1) a **SymLink** (WAU-install.log & WAU-user_%username%.log) is also created under **C:\ProgramData\Microsoft\IntuneManagementExtension\Logs**
+If you are deploying winget Apps with [Winget-Install](Sources/Winget-AutoUpdate/Winget-Install.ps1) a **SymLink** (WAU-install.log & WAU-user_%username%.log) is also created under **C:\ProgramData\Microsoft\IntuneManagementExtension\Logs**
 
 ### "Unknown" App version
 As explained in this [post](https://github.com/microsoft/winget-cli/issues/1255), Winget cannot detect the current version of some installed apps. We decided to skip managing these apps with WAU to avoid retries each time WAU runs:
@@ -87,6 +85,7 @@ You can postpone package updates by a configured number of days after their offi
 - **Global Deferral:** Configure `DEFERRALDAYS=X` during install, in Group Policy, or in the registry (`WAU_DeferralDays`).
 - **Per-App Overrides:** Place `<AppID>-deferral.txt` in the `mods` folder with the desired number of days (e.g., `0` to exempt an app from global deferral, or `14` to postpone it longer).
 - **Smart Caching:** Resolved release dates are cached locally (`cache\deferral_cache.json`) to prevent repeated GitHub API calls and preserve rate limits.
+- **Shared Cache:** With `SHAREDCACHEPATH`, clients share resolved release dates on a network share (see [SHAREDCACHEPATH](#sharedcachepath)).
 
 ### Handle metered connections
 
@@ -95,12 +94,37 @@ We might want to stop WAU on metered connection (to save cellular data on connec
 To force WAU to run on metered connections anyway, run new installation with `-RunOnMetered` parameter.
 
 ### System & user context
-WAU runs with system and user contexts. This way, even apps installed on User's scope are updated. Shortcuts for manually run can also be installed.
+The SYSTEM task `WAU\Winget-AutoUpdate` updates machine-wide apps and also takes care of the user-scoped apps of the logged-on user. User-scoped WinGet packages are always installed with that user's own token: SYSTEM starts the user task `WAU\Winget-AutoUpdate-UserContext`, which scans or updates the user's apps and hands the result back.
+- Without update deadlines, user-scoped apps are updated silently by the user task when `USERCONTEXT=1`.
+- With update deadlines, SYSTEM reads the user's outdated apps, shows machine and user updates together in one update prompt and installs overdue user updates through the user task.
+
+Shortcuts for manual runs can also be installed.
+
+### Update deadlines and reminders
+With `UPDATEDEADLINEHOURS` (or the legacy `UPDATEDEADLINEDAYS`) greater than 0, WAU does not update silently. It records the first time it saw each update and shows an update prompt to the logged-on user:
+- **Update Now** installs the selected apps (deadline-reached apps are always included).
+- **Remind Me in X hours** hides the prompt for `REMINDERINTERVALHOURS` (default 2 hours). The reminder is stored per user and shown again by the task `WAU\Winget-AutoUpdate-Reminder`.
+- When the deadline passes, the update is installed silently in the background.
+- `COMPANYNAME` sets the name shown in the prompt header.
+
+Deadlines are stored in UTC under `HKLM:\SOFTWARE\Romanitho\Winget-AutoUpdate\UpdateDeadlines\<WinGet ID>\<Source>\machine` or `...\user\<SID>`. Setting the deadline back to 0 removes these entries.
+
+### Moving user-scoped apps to a machine-wide installation
+Some packages are no longer offered for user scope by WinGet (for example an app that was user-only before and is now machine-only).
+For such apps the update prompt offers to reinstall the app for all users.
+The dialog shows the WinGet Id of the app, and the move only happens after a one-time UAC consent in the user's session (standard users need administrator credentials).
+The approval is valid for that app and version only and is used up by the SYSTEM task `WAU\Winget-AutoUpdate-UpdateNow`.
+Without consent, or if the user declines, the app stays as it is.
+Apps that are already installed machine-wide keep being updated by SYSTEM without any UAC prompt.
 
 ### Security hardening
 
-- The update GUI runs as the logged-on user (task `Winget-AutoUpdate-UpdatePrompt`), never as SYSTEM. SYSTEM publishes the pending updates in a folder only that user can read; the user's answer can only select apps SYSTEM offered there, and the SYSTEM task `Winget-AutoUpdate-UpdateNow` carries it out. Without the prompt task (file-only deployments) no update GUI is shown.
-- Moving a user-scoped app to a machine-wide installation from the update GUI requires an administrator's UAC consent. Standard users need administrator credentials for it; without UAC consent the app stays as it is. Once migrated, SYSTEM updates the app like any other machine app.
+- The update prompt runs as the logged-on user (task `WAU\Winget-AutoUpdate-UpdatePrompt`), never as SYSTEM, and does not use ServiceUI.
+  SYSTEM publishes the pending updates in a folder only that user can read; the user's answer can only select apps SYSTEM offered there, and the SYSTEM task `Winget-AutoUpdate-UpdateNow` carries it out.
+  Without the prompt task (file-only deployments) no update GUI is shown.
+- Moving a user-scoped app to a machine-wide installation requires a one-time UAC consent (see above). Once migrated, SYSTEM updates the app like any other machine app.
+- Data that comes back from the user context (app inventory, update results) is treated as untrusted: it can only describe that user's own apps, is limited to 300 entries and can never trigger a machine-wide installation on its own.
+- User-writable app lists (`%ProgramData%` and the user profile) only affect user-scoped apps and are ignored when larger than 64 KB.
 - Remote Mods, app lists and Azure Blob Mod URLs must use HTTPS. AzCopy and downloaded Mod/list files follow only HTTPS redirects and require TLS 1.2. Downloads replace existing files only after a complete, successful transfer; remote Mod filenames are validated.
 - SYSTEM and user update logs are stored separately. The central SYSTEM log removes explicit write permissions previously granted to Authenticated Users.
 
@@ -112,7 +136,10 @@ By default, scripts and components will be placed in "Program Files" location (i
 Same process as new installation.
 
 ### Automatic Update
-By default, WAU AutoUpdate is enabled. It will not overwrite the configurations, excluded_apps list,...
+WAU self-update is **disabled by default** (`DISABLEWAUAUTOUPDATE=1`). When enabled with `DISABLEWAUAUTOUPDATE=0` or the GPO setting, WAU updates itself from the [releases of this fork](https://github.com/SebastianK90/Winget-AutoUpdate/releases),
+only after checking the SHA-256 digest of `WAU.msi`.
+Because all releases of this fork are pre-releases, self-update only finds them with `UPDATEPRERELEASE=1` (or the matching GPO setting). An update keeps the configuration, app lists and mods.
+Exception: the self-update setting itself is not carried over by an MSI upgrade. A self-update therefore switches self-update off again unless it is enabled by GPO; to keep it on without GPO, use the GPO setting or pass `DISABLEWAUAUTOUPDATE=0` with every manual install.
 
 ## Advanced installation
 **Mainly for admins or advanced user installation.**<br>
@@ -129,6 +156,9 @@ Default value 1 (self-update off). Set `DISABLEWAUAUTOUPDATE=0` to let WAU updat
 
 ### IMPORTFROMMSIFOLDER
 Default value 0. Set `IMPORTFROMMSIFOLDER=1` to copy `excluded_apps.txt`/`included_apps.txt` and a `Mods` folder from the folder that contains `WAU.msi` into the WAU install location (an `included_apps.txt` enables the allowlist). Mods run as SYSTEM, so only use it when that folder is not writable by standard users (not a user's Downloads folder). Without it, the MSI ignores files next to it.
+
+### UPDATEPRERELEASE
+Default value 0. Set `UPDATEPRERELEASE=1` to let the WAU self-update also install pre-releases. Needed for this fork, whose releases are all pre-releases.
 
 ### USEWHITELIST
 Set `USEWHITELIST=1` to force WAU to use WhiteList. During installation with `IMPORTFROMMSIFOLDER=1`, if a whitelist is provided, this setting is automatically set to 1.
@@ -171,16 +201,8 @@ For **AzureBlob**: This requires the parameter **-AzureBlobURL** to be set with 
 Used in conjunction with the **-ModsPath** parameter to provide the Azure Storage Blob URL with SAS token. The SAS token must, at a minimum, have 'Read' and 'List' permissions. It is recommended to set the permissions at the container level and rotate the SAS token on a regular basis. Ensure the container reflects the same structure as found under the initial `mods` folder.
 
 ### USERCONTEXT
-
-The deadline GUI scans both machine updates and updates for the user of its desktop
-session. `USERCONTEXT` controls the classic silent user task when deadline mode is
-disabled. A user-to-machine migration requires explicit consent. Deadline entries
-are stored under `UpdateDeadlines\<WinGet ID>\<Source>\machine` or
-`UpdateDeadlines\<WinGet ID>\<Source>\user\<SID>`; existing source-less entries are
-migrated without resetting their dates.
-
-Default value 0. Set `USERCONTEXT=1` to install WAU with system and **user** context executions.<br>
-Applications installed in system context will be ignored under user context.
+Default value 0. Set `USERCONTEXT=1` to let the user task silently update the logged-on user's user-scoped apps when update deadlines are disabled.<br>
+Applications installed in system context are ignored under user context. With update deadlines enabled, the update prompt always includes the logged-on user's apps, whatever this setting is.
 
 ### BYPASSLISTFORUSERS
 Default value 0. Set `BYPASSLISTFORUSERS=1` to bypass Black/White list when run in user context.
@@ -275,12 +297,12 @@ Specify Winget-AutoUpdate installation location. Default: `C:\Program Files\Wing
 Scripts in this folder run as SYSTEM. If you choose another location, its parent folder must not be writable by standard users (for example not `C:\` directly or a folder under `C:\Users`), or a user could place files there while WAU installs.
 
 ### Deploy with Intune
-You can use [Winget-Install](https://github.com/Romanitho/Winget-AutoUpdate/blob/main/Sources/Winget-AutoUpdate/Winget-Install.ps1) to deploy the package (this example with an override of parameters):
+You can use [Winget-Install](Sources/Winget-AutoUpdate/Winget-Install.ps1) to deploy the package (this example with an override of parameters):
 ```batch
 "%systemroot%\sysnative\WindowsPowerShell\v1.0\powershell.exe" -noprofile -executionpolicy bypass -file "C:\Program Files\Winget-AutoUpdate\Winget-Install.ps1" -AppIDs "Adobe.Acrobat.Reader.64-bit --scope machine --override \"-sfx_nu /sAll /rs /msi EULA_ACCEPT=YES DISABLEDESKTOPSHORTCUT=1""
 ```
 ### Deploy with SCCM
-You can also use [Winget-Install](https://github.com/Romanitho/Winget-AutoUpdate/blob/main/Sources/Winget-AutoUpdate/Winget-Install.ps1) to deploy the same package in **SCCM**:
+You can also use [Winget-Install](Sources/Winget-AutoUpdate/Winget-Install.ps1) to deploy the same package in **SCCM**:
 ```batch
 powershell.exe -noprofile -executionpolicy bypass -file "C:\Program Files\Winget-AutoUpdate\Winget-Install.ps1" -AppIDs "Adobe.Acrobat.Reader.64-bit --scope machine --override \"-sfx_nu /sAll /rs /msi EULA_ACCEPT=YES DISABLEDESKTOPSHORTCUT=1""
 ```
@@ -296,7 +318,7 @@ As a custom detection script you can download/edit [winget-detect.ps1](Sources/T
 A nice feature is if you're already using the deprecated standalone script **winget-install.ps1** from the [old repo](https://github.com/Romanitho/Winget-Install) and have placed it somewhere locally on all clients you can make a **SymLink** in its place and keep using the old path (avoiding a lot of work) in your deployed applications (**Winget-Install.ps1** takes care of the SymLink logic).
 
 ## GPO / Intune Management
-Read more in the [Policies section](https://github.com/Romanitho/Winget-AutoUpdate/tree/main/Sources/Policies).
+Every setting above can also be managed with the ADMX templates in [Sources/Policies](Sources/Policies/README.md) (also attached as a zip to each release). Policy values are read from `HKLM:\SOFTWARE\Policies\Romanitho\Winget-AutoUpdate`; the registry path keeps the upstream name so existing policies keep working.
 
 
 ## Custom script (Mods for WAU)
@@ -331,8 +353,7 @@ that removes the Public Desktop shortcut **Acrobat Reader DC.lnk** and name your
 
 You can find more information in [README Mods for WAU](Sources/Winget-AutoUpdate/mods/README.md), as it's a related feature.
 
-Share your mods with the community:<br>
-<https://github.com/Romanitho/Winget-AutoUpdate/discussions/categories/mods>
+Ready-to-adapt example mods (closing an app before its update, cleanup after an update, event log entry on failure) are in [Examples/Mods](Examples/Mods/README.md). That folder is not part of the MSI.
 
 ### Winget native parameters
 You can customize winget behavior per-app using **text files** (.**txt**) placed in the **mods** folder:
@@ -358,14 +379,14 @@ Use **AppID**`-arguments.txt` to pass **winget parameters** (not installer argum
 - **Best solution:** Use locale-specific package IDs in `included_apps.txt` (e.g., `Mozilla.Firefox.sv-SE` instead of `Mozilla.Firefox`)
 - **Alternative:** Create `{AppID}-arguments.txt` with `--locale` parameter to force language on every upgrade
 
-> Example for language control ([#1073](https://github.com/Romanitho/Winget-AutoUpdate/issues/1073)):<br>
+> Example for language control ([upstream #1073](https://github.com/Romanitho/Winget-AutoUpdate/issues/1073)):<br>
 **Mozilla.Firefox-arguments.txt** with the content `--locale pl`<br>
 *This prevents Firefox from reverting to English after WAU upgrades.*<br>
 *Better solution: Use `Mozilla.Firefox.pl` in included_apps.txt instead of `Mozilla.Firefox`.*
 
 <!-- separate example quotes -->
 
-> Example for dependency issues ([#1075](https://github.com/Romanitho/Winget-AutoUpdate/issues/1075)):<br>
+> Example for dependency issues ([upstream #1075](https://github.com/Romanitho/Winget-AutoUpdate/issues/1075)):<br>
 **Cloudflare.Warp-arguments.txt** with the content `--skip-dependencies`
 
 <!-- separate example quotes -->
@@ -379,7 +400,7 @@ Use **AppID**`-arguments.txt` to pass **winget parameters** (not installer argum
 - `--skip-dependencies` - Skip dependency installations when they conflict
 - `--architecture <arch>` - Force architecture (`x86`, `x64`, `arm64`)
 - `--version <version>` - Pin to specific version
-  - WAU pins the target version to the specified `--version` value (Fixes [#1125](https://github.com/Romanitho/Winget-AutoUpdate/issues/1125))
+  - WAU pins the target version to the specified `--version` value (Fixes [upstream #1125](https://github.com/Romanitho/Winget-AutoUpdate/issues/1125))
 - `--ignore-security-hash` - Bypass hash verification
 - `--ignore-local-archive-malware-scan` - Skip AV scanning
 
@@ -400,16 +421,18 @@ See [_AppID-arguments-template.txt](Sources/Winget-AutoUpdate/mods/_AppID-argume
 
 
 ## Known issues
-* As reported by [soredake](https://github.com/soredake), Powershell from MsStore is not supported with WAU in system context. See <https://github.com/Romanitho/Winget-AutoUpdate/issues/113>
+* As reported by [soredake](https://github.com/soredake), Powershell from MsStore is not supported with WAU in system context. See [upstream issue #113](https://github.com/Romanitho/Winget-AutoUpdate/issues/113)
 
-## Optimization
-Feel free to give us any suggestions or optimizations in code and support us by adding a star :)
+## Development
+- **Build:** `Build-MSI.ps1` builds `WAU.msi` with WiX v5 and packages the ADMX templates (for example `.\Build-MSI.ps1 -Version 3.0.7`).
+- **Tests:** Pester 5 tests live in [Tests](Tests). Run them with `Invoke-Pester ./Tests`. Tests that use the `TestRegistry:` drive need Windows; the others also run with PowerShell on Linux.
+- **Releases:** A `release/X.Y.Z` branch from `develop` is merged into `main`; the merge builds `WAU.msi` and publishes the release as a pre-release.
 
 ---
 <div align="center">
 
 ### WAU - GitHub
 
-[![GitHub release (release name instead of tag name)](https://img.shields.io/github/v/release/Romanitho/Winget-AutoUpdate?display_name=release&include_prereleases&label=Latest%20Release&style=flat-square)](https://github.com/Romanitho/Winget-AutoUpdate/releases/)
+[![GitHub release (release name instead of tag name)](https://img.shields.io/github/v/release/SebastianK90/Winget-AutoUpdate?display_name=release&include_prereleases&label=Latest%20Release&style=flat-square)](https://github.com/SebastianK90/Winget-AutoUpdate/releases/)
 
 </div>

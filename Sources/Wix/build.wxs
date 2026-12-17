@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
     <!-- Product Config -->
-    <Package Language="1033" Name="Winget-AutoUpdate" Version="$(var.Version)" Manufacturer="Romanitho" UpgradeCode="BDDEA607-F4AF-4229-8610-16E3B6455FDC" InstallerVersion="500">
+    <Package Language="1033" Name="Winget-AutoUpdate" Version="$(var.Version)" Manufacturer="SebastianK90 (fork of Romanitho)" UpgradeCode="BDDEA607-F4AF-4229-8610-16E3B6455FDC" InstallerVersion="500">
 
         <!-- Package Config -->
         <SummaryInformation Description="WAU (x64) [$(var.Version)]" />
@@ -17,8 +17,8 @@
         <Property Id="ARPCOMMENTS" Value="$(var.Comment)" />
         <Property Id="ARPPRODUCTICON" Value="icon.ico" />
         <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Run WAU after closing this wizard." />
-        <Property Id="ARPHELPLINK" Value="https://github.com/Romanitho/Winget-AutoUpdate" />
-        <Property Id="ARPURLINFOABOUT" Value="https://github.com/Romanitho/Winget-AutoUpdate" />
+        <Property Id="ARPHELPLINK" Value="https://github.com/SebastianK90/Winget-AutoUpdate" />
+        <Property Id="ARPURLINFOABOUT" Value="https://github.com/SebastianK90/Winget-AutoUpdate" />
         <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
 
         <!-- Check for Powershell -->
@@ -31,23 +31,23 @@
         <Property Id="RUN_WAU" Value="NO" />
         <Property Id="NOTIFICATIONLEVEL" Secure="yes" />
         <Property Id="NOTIFICATIONLEVEL_VALUE" Value="Full">
-            <RegistrySearch Id="SearchNotificationLevel" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_NotificationLevel"  />
+            <RegistrySearch Id="SearchNotificationLevel" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_NotificationLevel"  />
         </Property>
         <Property Id="USERCONTEXT" Secure="yes" />
         <Property Id="USERCONTEXT_REG" Value="#0">
-            <RegistrySearch Id="SearchUserContext" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UserContext"  />
+            <RegistrySearch Id="SearchUserContext" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UserContext"  />
         </Property>
         <Property Id="DISABLEWAUAUTOUPDATE" Secure="yes" />
         <Property Id="UPDATESINTERVAL" Secure="yes" />
         <Property Id="UPDATESINTERVAL_VALUE" Value="Never">
-            <RegistrySearch Id="SearchUpdateInterval" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UpdatesInterval"  />
+            <RegistrySearch Id="SearchUpdateInterval" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UpdatesInterval"  />
         </Property>
         <Property Id="UPDATESATLOGON" Secure="yes" />
         <Property Id="UPDATESATLOGON_REG" Value="#1">
-            <RegistrySearch Id="SearchWAUUpdatesAtLogon" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UpdatesAtLogon"  />
+            <RegistrySearch Id="SearchWAUUpdatesAtLogon" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UpdatesAtLogon"  />
         </Property>
         <Property Id="USEWHITELIST" Value="0">
-            <RegistrySearch Id="SearchUseWhiteList" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UseWhiteList"  />
+            <RegistrySearch Id="SearchUseWhiteList" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UseWhiteList"  />
         </Property>
         <Property Id="BLACKLIST_PATH">
             <DirectorySearch Id="CheckBlacklistDir" Path="[CURRENTDIRECTORY]">
@@ -64,93 +64,93 @@
         <Property Id="B_W_LIST_PATH" Secure="yes" />
         <Property Id="LISTPATH" Secure="yes" />
         <Property Id="LISTPATH_VALUE">
-            <RegistrySearch Id="SearchListPath" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_ListPath"  />
+            <RegistrySearch Id="SearchListPath" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_ListPath"  />
         </Property>
         <Property Id="MODSPATH" Secure="yes" />
         <Property Id="MODSPATH_VALUE">
-            <RegistrySearch Id="SearchModsPath" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_ModsPath"  />
+            <RegistrySearch Id="SearchModsPath" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_ModsPath"  />
         </Property>
         <Property Id="AZUREBLOBURL" Secure="yes" Hidden="yes" />
         <Property Id="AZUREBLOBURL_VALUE" Secure="yes" Hidden="yes">
-            <RegistrySearch Id="SearchAzureBlobSASURL" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]\Secrets" Name="WAU_AzureBlobSASURL"  />
+            <RegistrySearch Id="SearchAzureBlobSASURL" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]\Secrets" Name="WAU_AzureBlobSASURL"  />
         </Property>
         <Property Id="LEGACY_AZUREBLOBURL_VALUE" Secure="yes" Hidden="yes">
-            <RegistrySearch Id="SearchLegacyAzureBlobSASURL" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_AzureBlobSASURL" />
+            <RegistrySearch Id="SearchLegacyAzureBlobSASURL" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_AzureBlobSASURL" />
         </Property>
         <Property Id="DONOTRUNONMETERED" Secure="yes" />
         <Property Id="DONOTRUNONMETERED_VALUE" Value="#1">
-            <RegistrySearch Id="SearchDoNotRunOnMetered" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_DoNotRunOnMetered"  />
+            <RegistrySearch Id="SearchDoNotRunOnMetered" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_DoNotRunOnMetered"  />
         </Property>
         <Property Id="UPDATESATTIME" Secure="yes" />
         <Property Id="UPDATESATTIME_VALUE" Value="06:00:00">
-            <RegistrySearch Id="SearchUpdatesAtTime" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UpdatesAtTime"  />
+            <RegistrySearch Id="SearchUpdatesAtTime" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UpdatesAtTime"  />
         </Property>
         <Property Id="UPDATESATTIMEDELAY" Secure="yes" />
         <Property Id="UPDATESATTIMEDELAY_VALUE" Value="00:00">
-            <RegistrySearch Id="DelayUpdatesAtTime" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UpdatesTimeDelay"  />
+            <RegistrySearch Id="DelayUpdatesAtTime" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UpdatesTimeDelay"  />
         </Property>
         <Property Id="BYPASSLISTFORUSERS" Secure="yes" />
         <Property Id="BYPASSLISTFORUSERS_VALUE" Value="#0">
-            <RegistrySearch Id="SearchBypassListForUsers" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_BypassListForUsers"  />
+            <RegistrySearch Id="SearchBypassListForUsers" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_BypassListForUsers"  />
         </Property>
         <Property Id="MAXLOGFILES" Secure="yes" />
         <Property Id="MAXLOGFILES_VALUE" Value="#3">
-            <RegistrySearch Id="SearchMaxLogFiles" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_MaxLogFiles"  />
+            <RegistrySearch Id="SearchMaxLogFiles" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_MaxLogFiles"  />
         </Property>
         <Property Id="MAXLOGSIZE" Secure="yes" />
         <Property Id="MAXLOGSIZE_VALUE" Value="#1048576">
-            <RegistrySearch Id="SearchMaxLogSize" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_MaxLogSize"  />
+            <RegistrySearch Id="SearchMaxLogSize" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_MaxLogSize"  />
         </Property>
         <Property Id="UPDATEPRERELEASE" Secure="yes" />
         <Property Id="UPDATEPRERELEASE_VALUE" Value="#$(var.PreRelease)">
-            <RegistrySearch Id="SearchUpdatePrerelease" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UpdatePrerelease"  />
+            <RegistrySearch Id="SearchUpdatePrerelease" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UpdatePrerelease"  />
         </Property>
         <Property Id="DESKTOPSHORTCUT" Secure="yes" />
         <Property Id="DESKTOPSHORTCUT_VALUE" Value="#0">
-            <RegistrySearch Id="SearchDesktopShortcut" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_DesktopShortcut"  />
+            <RegistrySearch Id="SearchDesktopShortcut" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_DesktopShortcut"  />
         </Property>
         <Property Id="STARTMENUSHORTCUT" Secure="yes" />
         <Property Id="STARTMENUSHORTCUT_VALUE" Value="#0">
-            <RegistrySearch Id="SearchStartMenuShortcut" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_StartMenuShortcut"  />
+            <RegistrySearch Id="SearchStartMenuShortcut" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_StartMenuShortcut"  />
         </Property>
         <Property Id="APPINSTALLERSHORTCUT" Secure="yes" />
         <Property Id="APPINSTALLERSHORTCUT_VALUE" Value="#0">
-            <RegistrySearch Id="SearchAppInstallerShortcut" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_AppInstallerShortcut"  />
+            <RegistrySearch Id="SearchAppInstallerShortcut" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_AppInstallerShortcut"  />
         </Property>
         <Property Id="DEFERRALDAYS" Secure="yes" />
         <Property Id="DEFERRALDAYS_VALUE" Value="#0">
-            <RegistrySearch Id="SearchDeferralDays" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_DeferralDays" />
+            <RegistrySearch Id="SearchDeferralDays" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_DeferralDays" />
         </Property>
         <Property Id="GITHUBTOKEN" Secure="yes" Hidden="yes" />
         <Property Id="GITHUBTOKEN_VALUE" Secure="yes" Hidden="yes">
-            <RegistrySearch Id="SearchGitHubToken" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]\Secrets" Name="WAU_GitHubToken" />
+            <RegistrySearch Id="SearchGitHubToken" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]\Secrets" Name="WAU_GitHubToken" />
         </Property>
         <Property Id="LEGACY_GITHUBTOKEN_VALUE" Secure="yes" Hidden="yes">
-            <RegistrySearch Id="SearchLegacyGitHubToken" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_GitHubToken" />
+            <RegistrySearch Id="SearchLegacyGitHubToken" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_GitHubToken" />
         </Property>
         <Property Id="SHAREDCACHEPATH" Secure="yes" />
         <Property Id="SHAREDCACHEPATH_VALUE">
-            <RegistrySearch Id="SearchSharedCachePath" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_SharedCachePath" />
+            <RegistrySearch Id="SearchSharedCachePath" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_SharedCachePath" />
         </Property>
         <Property Id="UPDATEDEADLINEDAYS" Secure="yes" />
         <Property Id="UPDATEDEADLINEDAYS_VALUE" Value="#0">
-            <RegistrySearch Id="SearchUpdateDeadlineDays" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UpdateDeadlineDays" />
+            <RegistrySearch Id="SearchUpdateDeadlineDays" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UpdateDeadlineDays" />
         </Property>
         <Property Id="UPDATEDEADLINEHOURS" Secure="yes" />
         <Property Id="UPDATEDEADLINEHOURS_VALUE" Value="#0">
-            <RegistrySearch Id="SearchUpdateDeadlineHours" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_UpdateDeadlineHours" />
+            <RegistrySearch Id="SearchUpdateDeadlineHours" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_UpdateDeadlineHours" />
         </Property>
         <Property Id="COMPANYNAME" Secure="yes" />
         <Property Id="COMPANYNAME_VALUE">
-            <RegistrySearch Id="SearchCompanyName" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_CompanyName" />
+            <RegistrySearch Id="SearchCompanyName" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_CompanyName" />
         </Property>
         <Property Id="REMINDERINTERVALDAYS" Secure="yes" />
         <Property Id="REMINDERINTERVALDAYS_VALUE" Value="#2">
-            <RegistrySearch Id="SearchReminderIntervalDays" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_ReminderIntervalDays" />
+            <RegistrySearch Id="SearchReminderIntervalDays" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_ReminderIntervalDays" />
         </Property>
         <Property Id="REMINDERINTERVALHOURS" Secure="yes" />
         <Property Id="REMINDERINTERVALHOURS_VALUE" Value="#2">
-            <RegistrySearch Id="SearchReminderIntervalHours" Type="raw" Root="HKLM" Key="SOFTWARE\[Manufacturer]\[ProductName]" Name="WAU_ReminderIntervalHours" />
+            <RegistrySearch Id="SearchReminderIntervalHours" Type="raw" Root="HKLM" Key="SOFTWARE\Romanitho\[ProductName]" Name="WAU_ReminderIntervalHours" />
         </Property>
 
         <!-- UI Config -->
@@ -342,6 +342,8 @@
 		<!-- WAU Structure -->
 		<ComponentGroup Id="CompFiles" Directory="INSTALLDIR">
 			<Files Include="..\Winget-AutoUpdate\**"/>
+			<!-- MIT license notice of the original project must ship with every copy -->
+			<File Source="..\..\LICENSE" />
 		</ComponentGroup>
 		<StandardDirectory Id="ProgramFiles6432Folder">
 			<Directory Id="INSTALLDIR" Name="Winget-AutoUpdate">
@@ -352,7 +354,7 @@
 				</Component>
 				<Component Id="CompReg">
 					<!-- WAU Configuration Registry Keys -->
-					<RegistryKey Key="SOFTWARE\[Manufacturer]\[ProductName]" Root="HKLM">
+					<RegistryKey Key="SOFTWARE\Romanitho\[ProductName]" Root="HKLM">
 						<RegistryValue Name="ProductVersion" Type="string" Value="$(var.NextSemVer)" KeyPath="yes" />
 						<RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLDIR]" />
 						<RegistryValue Name="WAU_NotificationLevel" Type="string" Value="[NOTIFICATIONLEVEL_VALUE]" />
@@ -381,13 +383,13 @@
 						<RegistryValue Name="WAU_ReminderIntervalDays" Type="string" Value="[REMINDERINTERVALDAYS_VALUE]" />
 						<RegistryValue Name="WAU_ReminderIntervalHours" Type="string" Value="[REMINDERINTERVALHOURS_VALUE]" />
 					</RegistryKey>
-					<RegistryKey Key="SOFTWARE\[Manufacturer]\[ProductName]\Secrets" Root="HKLM" ForceCreateOnInstall="yes">
+					<RegistryKey Key="SOFTWARE\Romanitho\[ProductName]\Secrets" Root="HKLM" ForceCreateOnInstall="yes">
 						<PermissionEx Sddl="O:SYG:SYD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)" />
 						<RegistryValue Name="WAU_GitHubToken" Type="string" Value="[GITHUBTOKEN_VALUE]" />
 						<RegistryValue Name="WAU_AzureBlobSASURL" Type="string" Value="[AZUREBLOBURL_VALUE]" />
 					</RegistryKey>
 					<!-- Toast Notification Registry Keys -->
-					<RegistryKey Key="SOFTWARE\Policies\[Manufacturer]\[ProductName]\Secrets" Root="HKLM" ForceCreateOnInstall="yes">
+					<RegistryKey Key="SOFTWARE\Policies\Romanitho\[ProductName]\Secrets" Root="HKLM" ForceCreateOnInstall="yes">
 						<PermissionEx Sddl="O:SYG:SYD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)" />
 					</RegistryKey>
 					<RegistryKey Key="AppUserModelId\Windows.SystemToast.WAU.Notification" Root="HKCR">
@@ -399,7 +401,7 @@
 		</StandardDirectory>
 		<StandardDirectory Id="DesktopFolder">
 			<Component Id="AppInstallerShortcut" Condition="APPINSTALLERSHORTCUT = 1">
-				<RegistryKey Root="HKCU" Key="SOFTWARE\[Manufacturer]\[ProductName]">
+				<RegistryKey Root="HKCU" Key="SOFTWARE\Romanitho\[ProductName]">
 					<RegistryValue Name="WAU_AppInstallerShortcut" Type="integer" Value="[APPINSTALLERSHORTCUT]" KeyPath="yes" />
 				</RegistryKey>
 				<Shortcut Id="AppInstallerShortcut" Name="WAU App Installer" Target="[System64Folder]conhost.exe" Arguments="--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]WAU-Installer-GUI.ps1&quot;" Icon="icon.ico" />
@@ -407,7 +409,7 @@
 		</StandardDirectory>
 		<StandardDirectory Id="DesktopFolder">
 			<Component Id="DesktopShortcut" Condition="DESKTOPSHORTCUT = 1">
-				<RegistryKey Root="HKCU" Key="SOFTWARE\[Manufacturer]\[ProductName]">
+				<RegistryKey Root="HKCU" Key="SOFTWARE\Romanitho\[ProductName]">
 					<RegistryValue Name="WAU_DesktopShortcut" Type="integer" Value="[DESKTOPSHORTCUT]" KeyPath="yes" />
 				</RegistryKey>
 				<Shortcut Id="DesktopShortcut" Name="Run WAU" Target="[System64Folder]conhost.exe" Arguments="--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]User-Run.ps1&quot;" Icon="icon.ico" />
@@ -416,7 +418,7 @@
 		<StandardDirectory Id="ProgramMenuFolder">
 			<Directory Id="Wau" Name="Winget-AutoUpdate">
 				<Component Id="StartMenuShortcut" Condition="STARTMENUSHORTCUT = 1">
-					<RegistryKey Root="HKCU" Key="SOFTWARE\[Manufacturer]\[ProductName]">
+					<RegistryKey Root="HKCU" Key="SOFTWARE\Romanitho\[ProductName]">
 						<RegistryValue Name="WAU_StartMenuShortcut" Type="integer" Value="[STARTMENUSHORTCUT]" KeyPath="yes" />
 					</RegistryKey>
 					<Shortcut Id="StartMenuShortcut1" Name="Run WAU" Target="[System64Folder]conhost.exe" Arguments="--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]User-Run.ps1&quot;" Icon="icon.ico" />
