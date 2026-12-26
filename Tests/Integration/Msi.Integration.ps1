@@ -34,9 +34,10 @@ BeforeAll {
             Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Winget-AutoUpdate' }
     }
     # The version after the id; a later column holds the available version.
+    # Trailing zeros are dropped: an app can register 9.3.10 as 9.3.10.0.
     function Get-InstalledVersion([string]$Id) {
         $list = winget list --id $Id --exact --source winget --scope machine --accept-source-agreements | Out-String
-        if ($list -match "\s$([regex]::Escape($Id))\s+(\S+)") { $Matches[1] }
+        if ($list -match "\s$([regex]::Escape($Id))\s+(\S+)") { $Matches[1] -replace '(\.0)+$' }
     }
     function Get-WauTaskName { @(Get-ScheduledTask -TaskPath '\WAU\' -ErrorAction SilentlyContinue).TaskName | Sort-Object }
 }
@@ -99,7 +100,7 @@ Describe 'App updates as SYSTEM' {
             Write-Host "Installing $app $old, versions: $(($list | Select-Object -First 6) -join ', ')"
             winget install --id $app --exact --source winget --version $old --silent --disable-interactivity --accept-package-agreements --accept-source-agreements |
                 Where-Object { $_ -notlike '   *' } | Out-Host
-            $versions[$app] = @{ New = $list[0]; Before = Get-InstalledVersion $app }
+            $versions[$app] = @{ New = $list[0] -replace '(\.0)+$'; Before = Get-InstalledVersion $app }
         }
 
         # Only these apps, no deferral: the runner image contains many outdated ones.
