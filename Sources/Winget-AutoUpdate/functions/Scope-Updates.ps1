@@ -400,12 +400,6 @@ function Get-WauInstallerSupport {
     return 'Unknown'
 }
 
-# Returns the EXE-family installer type (inno, exe, nullsoft, burn) that the
-# manifest offers only WITHOUT a scope declaration, or $null. WinGet drops such
-# installers as soon as --scope is passed, so a machine app installed with one
-# fails with UPDATE_INSTALL_TECHNOLOGY_MISMATCH when another installer type
-# (e.g. portable) declares the scope. Installers that declare any scope are
-# never returned, so the caller cannot land in the wrong scope.
 # True when the package is installed machine-wide in any version. After a
 # user-to-machine migration the old user copy stays behind; SYSTEM updates the
 # machine copy, so the user copy must not be offered for migration again.
@@ -418,9 +412,17 @@ function Test-WauMachineInstalled {
     return [bool]($installed | Where-Object { $_.Id -eq $App.Id })
 }
 
+# Returns the EXE or MSI installer type (inno, exe, nullsoft, burn, msi, wix)
+# that the manifest offers only WITHOUT a scope declaration, or $null. WinGet
+# drops such installers as soon as --scope is passed, so a machine app installed
+# with one fails with NO_APPLICABLE_INSTALLER, or with a technology mismatch when
+# another type (e.g. portable) is left. Installers that declare any scope are
+# never returned, so the caller cannot land in the wrong scope.
+# shortcut: returns the first match only; return all types if manifests that mix
+# scope-less EXE and MSI installers (26 of ~17,700 packages, 2026-12) matter.
 function Get-WauScopelessInstallerType {
     param($App, [string]$Source)
-    foreach ($type in @('inno', 'exe', 'nullsoft', 'burn')) {
+    foreach ($type in @('inno', 'exe', 'nullsoft', 'burn', 'msi', 'wix')) {
         if ((Get-WauInstallerSupport $App any $Source $type) -ne 'Supported') { continue }
         if ((Get-WauInstallerSupport $App machine $Source $type) -eq 'Supported') { continue }
         if ((Get-WauInstallerSupport $App user $Source $type) -eq 'Supported') { continue }
