@@ -8,9 +8,10 @@ BeforeDiscovery {
     if (-not $env:GITHUB_ACTIONS) { throw 'This test installs and removes WAU and other apps. Run it on a GitHub runner only.' }
 
     # Real packages, one per way an update can reach WinGet. All of them are
-    # updated from the previous to the current version in the catalog.
+    # updated from the previous to the current version in the catalog. They must
+    # not be part of the runner image, or the old version cannot be installed.
     $apps = @(
-        @{ Id = '7zip.7zip'; Why = 'installer with a machine scope' }
+        @{ Id = 'PuTTY.PuTTY'; Why = 'installer with a machine scope' }
         @{ Id = 'EuroOffice.DesktopEditors'; Why = 'EXE without a scope, PR 37' }
         @{ Id = 'Audacity.Audacity'; Why = 'MSI without a scope, PR 39' }
     )
@@ -31,6 +32,11 @@ BeforeAll {
     function Get-WauUninstallEntry {
         Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
             Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Winget-AutoUpdate' }
+    }
+    # The version after the id; a later column holds the available version.
+    function Get-InstalledVersion([string]$Id) {
+        $list = winget list --id $Id --exact --source winget --scope machine --accept-source-agreements | Out-String
+        if ($list -match "\s$([regex]::Escape($Id))\s+(\S+)") { $Matches[1] }
     }
     function Get-WauTaskName { @(Get-ScheduledTask -TaskPath '\WAU\' -ErrorAction SilentlyContinue).TaskName | Sort-Object }
 }
@@ -84,22 +90,23 @@ Describe 'App updates as SYSTEM' {
     BeforeAll {
         $wauLog = Join-Path $installDir 'logs\updates.log'
         $versions = @{}
-        foreach ($app in '7zip.7zip', 'EuroOffice.DesktopEditors', 'Audacity.Audacity') {
+        foreach ($app in 'PuTTY.PuTTY', 'EuroOffice.DesktopEditors', 'Audacity.Audacity') {
             $lines = @(winget show --id $app --exact --source winget --versions --accept-source-agreements)
             $list = @($lines | Select-Object -Skip (1 + [array]::FindIndex([string[]]$lines, [Predicate[string]] { $args[0] -match '^-+$' })) |
                     ForEach-Object Trim | Where-Object { $_ })
-            $versions[$app] = @{ New = $list[0]; Old = $list[1] }
-            Write-Host "Installing $app $($list[1]), current version is $($list[0])"
-            winget install --id $app --exact --source winget --version $list[1] --silent --disable-interactivity --accept-package-agreements --accept-source-agreements |
+            # Audacity lists one release as both 4.0.2 and 4.0.2.<build>.
+            $old = $list | Where-Object { -not $list[0].StartsWith($_) } | Select-Object -First 1
+            Write-Host "Installing $app $old, versions: $(($list | Select-Object -First 6) -join ', ')"
+            winget install --id $app --exact --source winget --version $old --silent --disable-interactivity --accept-package-agreements --accept-source-agreements |
                 Where-Object { $_ -notlike '   *' } | Out-Host
-            $versions[$app].InstallExit = $LASTEXITCODE
+            $versions[$app] = @{ New = $list[0]; Before = Get-InstalledVersion $app }
         }
 
         # Only these apps, no deferral: the runner image contains many outdated ones.
         Set-ItemProperty $wauKey WAU_UseWhiteList 1
         Set-ItemProperty $wauKey WAU_DeferralDays '0'
         Set-ItemProperty $wauKey WAU_DoNotRunOnMetered '0'
-        Set-Content (Join-Path $installDir 'included_apps.txt') $versions.Keys
+        Set-Content (Join-Path $installDir 'included_apps.txt') @($versions.Keys)
 
         Start-ScheduledTask -TaskPath '\WAU\' -TaskName 'Winget-AutoUpdate'
         $deadline = (Get-Date).AddMinutes(20)
@@ -113,9 +120,9 @@ Describe 'App updates as SYSTEM' {
     }
 
     It 'updates <Id> (<Why>)' -ForEach $apps {
-        $versions[$Id].InstallExit | Should -Be 0 -Because 'the previous version must be installed first'
-        $installed = winget list --id $Id --exact --source winget --scope machine --accept-source-agreements | Out-String
-        $installed | Should -Match ('\s' + [regex]::Escape($versions[$Id].New) + '\s')
+        $versions[$Id].Before | Should -Not -BeNullOrEmpty -Because 'an older version must be installed first'
+        $versions[$Id].Before | Should -Not -Be $versions[$Id].New
+        Get-InstalledVersion $Id | Should -Be $versions[$Id].New
     }
 }
 
