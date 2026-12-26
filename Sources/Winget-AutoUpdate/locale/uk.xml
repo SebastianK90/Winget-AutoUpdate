@@ -50,5 +50,13 @@
 			<!--Manual check for updated apps completed-->
 			<message>Ручну перевірку оновлень застосунків завершено...</message>
 		</output>
+		<output id="10">
+			<!--See changelog-->
+			<message>Список змін</message>
+		</output>
+		<output id="11">
+			<!--Open log file-->
+			<message>Відкрити файл журналу</message>
+		</output>
 	</outputs>
 </local>
