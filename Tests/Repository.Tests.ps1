@@ -56,7 +56,7 @@ Describe 'Group Policy templates' {
         $used = [regex]::Matches($admx, "\`$\($Kind\.([^)]+)\)") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
         $used | Should -Not -BeNullOrEmpty
         $defined = $adml.policyDefinitionResources.resources."${Kind}Table".$Kind.id
-        $used | Where-Object { $_ -cnotin $defined } | Should -BeNullOrEmpty
+        $used | Where-Object { $_ -notin $defined } | Should -BeNullOrEmpty
     }
 
     It 'offers only policies that WAU reads' {
