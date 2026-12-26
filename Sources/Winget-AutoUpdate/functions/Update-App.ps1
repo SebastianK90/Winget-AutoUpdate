@@ -123,7 +123,7 @@ Function Update-App ($app, $src = "winget") {
     # (NO_APPLICABLE_INSTALLER 0x8A150010) or only another install technology
     # (with --version WinGet reports UPDATE_NOT_APPLICABLE 0x8A15002B, otherwise
     # 0x8A15008E), nothing was installed: retry a machine upgrade once with the
-    # scope-less EXE-family type fixed instead of --scope.
+    # scope-less EXE or MSI type fixed instead of --scope.
     # The result is still verified in the machine scope below.
     if ($command -eq 'upgrade' -and $targetScope -eq 'machine' -and $updateExitCode -in @(-1978335216, -1978335189, -1978335090)) {
         $scopelessType = Get-WauScopelessInstallerType -App $app -Source $src

@@ -115,7 +115,13 @@ Describe 'Get-WauScopelessInstallerType' {
         Get-WauScopelessInstallerType $fc winget | Should -BeNullOrEmpty
     }
 
-    It 'returns nothing when no EXE-family installer exists' {
+    It 'returns a scope-less MSI type (<MsiType>)' -ForEach @(@{ MsiType = 'msi' }, @{ MsiType = 'wix' }) {
+        # Audacity 4: only wix without scope.
+        Mock Get-WauInstallerSupport { if ($Scope -eq 'any' -and $InstallerType -eq $MsiType) { 'Supported' } else { 'Unavailable' } }
+        Get-WauScopelessInstallerType $fc winget | Should -Be $MsiType
+    }
+
+    It 'returns nothing when no EXE or MSI installer exists' {
         Mock Get-WauInstallerSupport { 'Unknown' }
         Get-WauScopelessInstallerType $fc winget | Should -BeNullOrEmpty
     }
