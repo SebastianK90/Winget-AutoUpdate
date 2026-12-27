@@ -1,0 +1,63 @@
+# Runs the Pester tests and installs the real MSI on a disposable Windows machine.
+name: Tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pester:
+    name: Pester
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Windows PowerShell 5.1, because that is what the scheduled tasks use.
+      - name: Run Pester
+        shell: powershell
+        run: |
+          Import-Module Pester -MinimumVersion 5.0
+          Invoke-Pester .\Tests -CI -Output Detailed
+
+  msi:
+    name: MSI and real updates
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Build MSI
+        shell: powershell
+        run: .\Build-MSI.ps1 -Version $env:WAU_NEW_VERSION -OutDir $env:RUNNER_TEMP -SkipPrereqInstall
+        env:
+          # Higher than any release, so it always upgrades the published one.
+          WAU_NEW_VERSION: 99.0.0
+
+      - name: Download the last release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name')
+          echo "Upgrading from $tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern WAU.msi --output "$RUNNER_TEMP/WAU-old.msi"
+
+      - name: Install, upgrade, update apps, uninstall
+        shell: powershell
+        env:
+          WAU_NEW_VERSION: 99.0.0
+        run: |
+          $env:WAU_NEW_MSI = "$env:RUNNER_TEMP\WAU.msi"
+          $env:WAU_OLD_MSI = "$env:RUNNER_TEMP\WAU-old.msi"
+          Import-Module Pester -MinimumVersion 5.0
+          Invoke-Pester .\Tests\Integration\Msi.Integration.ps1 -CI -Output Detailed
